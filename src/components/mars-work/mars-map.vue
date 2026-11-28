@@ -420,6 +420,7 @@ import { getIdentifyFocusAction } from "@/utils/identify-focus"
 import { installGdpDensityIdentify } from "@/utils/gdp-density-identify"
 import { installFacebookPopulationIdentify } from "@/utils/facebook-population-identify"
 import { populationVisualRgb } from "@/utils/population-cell-color"
+import { aggregateVulnerabilityByRing, fetchThermalProxyRows, fetchVulnerabilityFeatures } from "@/widgets/basic/manage-layers/assessment-statistics"
 import GdpDensityLegend from "./GdpDensityLegend.vue"
 import FacebookPopulationLegend from "./FacebookPopulationLegend.vue"
 import StatsChartFrame from "./StatsChartFrame.vue"
@@ -1811,6 +1812,8 @@ function buildCardData(key: StatsCardKey): Array<Record<string, any>> {
   // #endregion
 
   if (key === "radiation") {
+    const backendRows = statsDataByKey.get(key)
+    if (backendRows) { return backendRows }
     const rows: Array<Record<string, any>> = []
     const start = new Date()
     start.setMonth(start.getMonth() - 11)
@@ -1850,6 +1853,8 @@ function buildCardData(key: StatsCardKey): Array<Record<string, any>> {
   }
 
   if (key === "housing") {
+    const backendRows = statsDataByKey.get(key)
+    if (backendRows) { return backendRows }
     const structures = ["砖木结构", "砖混结构", "框架结构", "钢结构"]
     const rows = structures.map((name, index) => {
       const riskBias = Math.max(0.14, 0.66 - index * 0.14)
@@ -1924,6 +1929,39 @@ function updateCardState(key: string, patch: Partial<StatsCardState>) {
     statsCardState[key] = { loading: false, empty: false, error: null }
   }
   Object.assign(statsCardState[key], patch)
+}
+
+let assessmentLoadRun = 0
+async function loadAssessmentCards(ring: RingLonLat) {
+  const run = ++assessmentLoadRun
+  updateCardState("housing", { loading: true, empty: false, error: null })
+  updateCardState("radiation", { loading: true, empty: false, error: null })
+  statsDataByKey.delete("housing")
+  statsDataByKey.delete("radiation")
+  try {
+    const [features, thermalRows] = await Promise.all([fetchVulnerabilityFeatures(), fetchThermalProxyRows()])
+    if (run !== assessmentLoadRun) { return }
+    const summary = aggregateVulnerabilityByRing(ring, features)
+    statsDataByKey.set("housing", [{
+      鍒嗙被: "选区内建筑",
+      高风险: summary.counts.A,
+      较高风险: summary.counts.B,
+      中风险: summary.counts.C,
+      较低风险: 0,
+      低风险: 0
+    }])
+    statsDataByKey.set("radiation", thermalRows)
+    statsUpdatedAtByKey.set("housing", Date.now())
+    statsUpdatedAtByKey.set("radiation", Date.now())
+    updateCardState("housing", { loading: false, empty: summary.total === 0, error: null })
+    updateCardState("radiation", { loading: false, empty: thermalRows.length === 0, error: null })
+    if (statsVisible.value) { refreshStats(false) }
+  } catch (error: any) {
+    if (run !== assessmentLoadRun) { return }
+    const message = error?.message || "评估数据加载失败"
+    updateCardState("housing", { loading: false, empty: false, error: message })
+    updateCardState("radiation", { loading: false, empty: false, error: message })
+  }
 }
 
 function buildCardChartOption(key: StatsCardKey, rows: Array<Record<string, any>>) {
@@ -2994,6 +3032,7 @@ function ensureStatsRingForPanel() {
 
 function openStatsPanel() {
   ensureStatsRingForPanel()
+  loadAssessmentCards(activeRing.value)
   const levelsToWarm = Array.from(
     new Set(
       statsCards
@@ -3014,6 +3053,7 @@ function updateMetrics(ring: RingLonLat, source?: "selection" | "buffer" | "view
   statsDataByKey.delete("population")
   statsDataByKey.delete("economy")
   activeRing.value = ring
+  loadAssessmentCards(ring)
   const bounds = populationLatitudeBounds.value
   populationLatitude.value = Number(((bounds.min + bounds.max) / 2).toFixed(6))
   populationProfileRevision.value++

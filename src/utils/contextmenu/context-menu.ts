@@ -622,31 +622,6 @@ ${vertices.map((v) => `  ${v.lng.toFixed(6)}, ${v.lat.toFixed(6)}`).join("\n")}`
     })
   }
 
-  /** 添加文字注记 */
-  const handleAddLabel = () => {
-    const text = prompt("请输入标注文字", "Mars3D")
-    if (!text) {
-      return
-    }
-
-    map.graphicLayer.startDraw({
-      type: "label",
-      style: {
-        text,
-        color: "#ffffff",
-        opacity: 1,
-        font_size: 30,
-        font_family: "微软雅黑",
-        outline: true,
-        outlineColor: "#000000",
-        outlineWidth: 2,
-        horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
-        verticalOrigin: Cesium.VerticalOrigin.BOTTOM
-      },
-      success: () => onToast("文字标注已添加", "success")
-    })
-  }
-
   /** 异常检测（空白处/图层） */
   const handleAnomalyDetection = async () => {
     const rings = getPolygonRingsFromMap(map)
@@ -1239,8 +1214,7 @@ ${vertices.map((v) => `  ${v.lng.toFixed(6)}, ${v.lat.toFixed(6)}`).join("\n")}`
       children: [
         { text: "绘制面", callback: handleDrawPolygon },
         { text: "绘制矩形", callback: handleDrawRectangle },
-        { text: "绘制形", callback: handleDrawShape },
-        { text: "添加文字注记", callback: handleAddLabel }
+        { text: "绘制形", callback: handleDrawShape }
       ]
     },
     {

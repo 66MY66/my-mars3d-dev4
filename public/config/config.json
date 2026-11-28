@@ -985,166 +985,6 @@
       }
     },
     {
-      "id": 40,
-      "name": "卫星遥感",
-      "type": "group"
-    },
-    {
-      "id": 4020,
-      "pid": 40,
-      "name": "地表温度",
-      "type": "group"
-    },
-    {
-      "id": 402001,
-      "pid": 4020,
-      "name": "Landsat地表温度（丽江—大理，2026-02—04）",
-      "type": "xyz",
-      "url": "/api/titiler/collections/spatial-thematic/items/SP-landsat-lst-20260216/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=visual&resampling=nearest",
-      "minimumLevel": 0,
-      "maximumLevel": 12,
-      "rectangle": {
-        "xmin": 100.726296,
-        "ymin": 25.388546,
-        "xmax": 103.209958,
-        "ymax": 27.872208
-      },
-      "hasOpacity": true,
-      "metadata": {
-        "source": "eoAPI STAC",
-        "itemId": "SP-landsat-lst-20260216",
-        "description": "丽江—大理 Landsat 地表温度样例栅格",
-        "temporalRange": "2026-02-16/2026-04-15",
-        "collection": "spatial-thematic",
-        "dataContent": "Landsat SR 地表温度栅格",
-        "format": "Cloud Optimized GeoTIFF（COG）",
-        "time": "2026-02-16 至 2026-04-15",
-        "crs": "EPSG:4326（WGS 84）",
-        "resolution": "0.28°",
-        "rasterSize": "9 × 9 像元",
-        "extent": "东经 100.726296°～103.209958°；北纬 25.388546°～27.872208°",
-        "valueRange": "约 10.97～32.53",
-        "mean": "约 22.75",
-        "standardDeviation": "约 4.82",
-        "unitStatus": "未标注",
-        "timeStructure": "单幅栅格，不是多期时间序列",
-        "dataNote": "上图和点查以实际网格坐标范围为准",
-        "detailSections": [
-          {
-            "title": "基本信息",
-            "fields": [
-              {
-                "label": "图层名称",
-                "key": "name"
-              },
-              {
-                "label": "图层类型",
-                "key": "type"
-              },
-              {
-                "label": "图层 ID",
-                "key": "id"
-              },
-              {
-                "label": "数据来源",
-                "key": "source"
-              },
-              {
-                "label": "STAC Item ID",
-                "key": "itemId"
-              },
-              {
-                "label": "所属集合",
-                "key": "collection"
-              }
-            ]
-          },
-          {
-            "title": "数据信息",
-            "fields": [
-              {
-                "label": "数据内容",
-                "key": "dataContent"
-              },
-              {
-                "label": "数据格式",
-                "key": "format"
-              },
-              {
-                "label": "数据时段",
-                "key": "time"
-              },
-              {
-                "label": "源数据坐标系",
-                "key": "crs"
-              },
-              {
-                "label": "像元分辨率",
-                "key": "resolution"
-              },
-              {
-                "label": "栅格尺寸",
-                "key": "rasterSize"
-              },
-              {
-                "label": "空间范围",
-                "key": "extent"
-              }
-            ]
-          },
-          {
-            "title": "数值信息",
-            "fields": [
-              {
-                "label": "像元值范围",
-                "key": "valueRange"
-              },
-              {
-                "label": "平均值",
-                "key": "mean"
-              },
-              {
-                "label": "标准差",
-                "key": "standardDeviation"
-              },
-              {
-                "label": "数值单位",
-                "key": "unitStatus"
-              }
-            ]
-          },
-          {
-            "title": "数据说明",
-            "fields": [
-              {
-                "label": "时间形态",
-                "key": "timeStructure"
-              },
-              {
-                "label": "使用说明",
-                "key": "dataNote"
-              }
-            ]
-          }
-        ]
-      },
-      "show": true,
-      "flyTo": true
-    },
-    {
-      "id": 5030,
-      "pid": 40,
-      "name": "归一化差值植被指数",
-      "type": "group",
-      "metadata": {
-        "source": "Sentinel-2",
-        "resolution": "10m",
-        "time": "2023-10-01",
-        "crs": "EPSG:4326",
-        "remark": "归一化差值植被指数图层"
-      }
-    },
-    {
       "id": 30,
       "pid": 110,
       "name": "基础地图",
@@ -1189,7 +1029,7 @@
     {
       "pid": 90,
       "type": "arcgis_wfs",
-      "name": "热红外遥感数据",
+      "name": "地温数据",
       "url": "//server.mars3d.cn/arcgis/rest/services/mars/hefei/MapServer/28",
       "minimumLevel": 14,
       "symbol": {
@@ -2582,104 +2422,13 @@
     },
     {
       "id": 90,
-      "name": "高分辨率遥感数据",
+      "name": "热红外遥感数据",
       "type": "group"
     },
     {
       "id": 91,
-      "name": "影像产品",
+      "name": "卫星地面站基础影像产品",
       "type": "group"
-    },
-    {
-      "id": 9101,
-      "pid": 91,
-      "name": "2-9 光学真彩色",
-      "type": "xyz",
-      "url": "/api/titiler/collections/fy3-mersi-l1/items/FY3H_MERSI_GRAN_L1_20260927_0700_1000M_V0/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=visual",
-      "rectangle": {
-        "xmin": 73.44,
-        "ymin": 20.9,
-        "xmax": 108.21,
-        "ymax": 42.48
-      },
-      "show": true,
-      "hasOpacity": true,
-      "flyTo": true,
-      "metadata": {
-        "source": "eoAPI STAC",
-        "collection": "fy3-mersi-l1",
-        "itemId": "FY3H_MERSI_GRAN_L1_20260927_0700_1000M_V0",
-        "temporalRange": "2026-09-27",
-        "description": "风云三号 MERSI 真彩色 visual 影像"
-      }
-    },
-    {
-      "id": 9102,
-      "pid": 91,
-      "name": "2-10 SAR 黑白",
-      "type": "xyz",
-      "url": "/api/titiler/collections/sentinel-1-sar/items/S1A_IW_GRDH_1SDV_20260927T100000_DEMO/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=visual&rescale=0,0.3&colormap_name=gray",
-      "rectangle": {
-        "xmin": 103.2,
-        "ymin": 35.6,
-        "xmax": 104.2,
-        "ymax": 36.6
-      },
-      "show": true,
-      "hasOpacity": true,
-      "flyTo": true,
-      "metadata": {
-        "source": "eoAPI STAC",
-        "collection": "sentinel-1-sar",
-        "itemId": "S1A_IW_GRDH_1SDV_20260927T100000_DEMO",
-        "temporalRange": "2026-09-27",
-        "description": "Sentinel-1 VV 幅度灰度影像，显示范围 0–0.3"
-      }
-    },
-    {
-      "id": 9103,
-      "pid": 91,
-      "name": "2-11 形变配色",
-      "type": "xyz",
-      "url": "/api/titiler/collections/insar-deformation/items/DEF-20261009151058-2ccbd7/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=visual",
-      "rectangle": {
-        "xmin": 103.2,
-        "ymin": 35.4,
-        "xmax": 104.4,
-        "ymax": 36.6
-      },
-      "show": true,
-      "hasOpacity": true,
-      "flyTo": true,
-      "metadata": {
-        "source": "eoAPI STAC",
-        "collection": "insar-deformation",
-        "itemId": "DEF-20261009151058-2ccbd7",
-        "description": "InSAR 形变速率配色 visual 影像"
-      }
-    },
-    {
-      "id": 9104,
-      "pid": 91,
-      "name": "2-12 热异常热力图",
-      "type": "xyz",
-      "url": "/api/titiler/collections/thermal-diff-timeseries/items/TD-kumamoto-2026-07-11/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=visual",
-      "rectangle": {
-        "xmin": 128.5,
-        "ymin": 30.5,
-        "xmax": 132.5,
-        "ymax": 34.5
-      },
-      "show": true,
-      "hasOpacity": true,
-      "flyTo": true,
-      "metadata": {
-        "source": "eoAPI STAC",
-        "collection": "thermal-diff-timeseries",
-        "itemId": "TD-kumamoto-2026-07-11",
-        "temporalRange": "2026-07-11",
-        "description": "熊本热异常热力图；蓝色偏热，红色偏冷"
-      }
     },
     {
       "id": 801001,
