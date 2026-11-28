@@ -17,3 +17,12 @@ export function saveThematicJobDraft(datasetId: string, jobId: string | undefine
     // Draft persistence is best-effort and must not block the workbench.
   }
 }
+
+export function clearThematicJobDraft(datasetId: string, jobId: string | undefined) {
+  if (!jobId) { return }
+  try {
+    localStorage.removeItem(`${prefix}${datasetId}:${jobId}`)
+  } catch {
+    // Draft persistence is best-effort and must not block the workbench.
+  }
+}

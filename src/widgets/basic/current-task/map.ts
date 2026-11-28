@@ -867,7 +867,18 @@ export function addGeoJsonLayer(id: string, data: any, options?: { name?: string
         existing.show = true
       } catch {
       }
+      if (options?.name) { existing.name = options.name }
+      if (options?.pid !== undefined) { existing.pid = options.pid; existing.options = { ...(existing.options || {}), pid: options.pid } }
       return existing
+    }
+    const features = Array.isArray(data?.features) ? data.features : []
+    const heatPositions = features
+      .filter((feature: any) => feature?.geometry?.type === "Point" && Number.isFinite(Number(feature?.properties?.temperature)))
+      .map((feature: any) => ({ lng: Number(feature.geometry.coordinates[0]), lat: Number(feature.geometry.coordinates[1]), value: Number(feature.properties.temperature) }))
+    if (heatPositions.length) {
+      const layer = new mars3d.layer.HeatLayer({ id, name: options?.name || id, positions: heatPositions, show: true, pid: options?.pid ?? undefined } as any)
+      map.addLayer(layer)
+      return layer
     }
     const layer = new mars3d.layer.GeoJsonLayer({
       id,
@@ -876,9 +887,13 @@ export function addGeoJsonLayer(id: string, data: any, options?: { name?: string
       show: true,
       clampToGround: true,
       symbol: {
-        type: "polygon",
+        type: "point",
+        applyVectorStyleByGeometry: true,
+        callback: () => ({}),
         styleOptions: {
-          color: "rgba(24,144,255,0.18)",
+          pixelSize: 10,
+          labelField: "",
+          color: "rgba(24,144,255,0.9)",
           outline: true,
           outlineColor: "rgba(24,144,255,0.9)",
           outlineWidth: 2
@@ -908,6 +923,8 @@ export function addXyzLayer(
         existing.show = true
       } catch {
       }
+      if (options?.name) { existing.name = options.name }
+      if (options?.pid !== undefined) { existing.pid = options.pid; existing.options = { ...(existing.options || {}), pid: options.pid } }
       return existing
     }
     const layer = new mars3d.layer.XyzLayer({

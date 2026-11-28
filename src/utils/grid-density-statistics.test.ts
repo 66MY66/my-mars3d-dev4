@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { getGridDatasetForStatsCard } from "./grid-density-statistics"
+import { computeGridDensityStatistics, getGridDatasetForStatsCard, GRID_DENSITY_SOURCES } from "./grid-density-statistics"
 
 describe("grid statistics card data sources", () => {
   it("keeps population and economy bound to different raster datasets", () => {
@@ -7,8 +7,6 @@ describe("grid statistics card data sources", () => {
     expect(getGridDatasetForStatsCard("economy")).toBe("gdp")
   })
 })
-import { computeGridDensityStatistics, GRID_DENSITY_SOURCES } from "./grid-density-statistics"
-
 describe("grid density statistics", () => {
   const raster = {
     west: 0,

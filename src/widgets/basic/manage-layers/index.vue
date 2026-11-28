@@ -2616,10 +2616,8 @@ function confirmDelete() {
   collectIdsForDelete(node, ids)
   let removedAny = false
   ids.forEach((id) => {
-    const ok = mapWork.removeLayerById(id)
-    if (ok) {
-      removedAny = true
-    }
+    mapWork.removeLayerById(id)
+    removedAny = true
   })
   if (!removedAny) {
     $message("删除失败")
@@ -2635,6 +2633,7 @@ function confirmDelete() {
   deleteTarget.value = null
   deleteTargetTitle.value = ""
   initTree()
+  cleanupDeletedNodeState(ids)
 }
 
 function flyTo(item: any) {

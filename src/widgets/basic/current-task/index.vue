@@ -550,7 +550,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeMount, onMounted, onUnmounted, provide, ref, watch } from "vue"
+import { computed, nextTick, onBeforeMount, onMounted, onUnmounted, provide, ref, watch, type CSSProperties } from "vue"
 import useLifecycle from "@mars/common/uses/use-lifecycle"
 import * as mapWork from "./map"
 import { $message } from "@mars/components/mars-ui/index"
@@ -2230,7 +2230,7 @@ const recentImports = computed(() => {
   })
 })
 
-const recentListStyle = computed(() => {
+const recentListStyle = computed<CSSProperties>(() => {
   const count = recentImports.value.length
   const visible = Math.min(count, RECENT_VISIBLE_ROWS)
   return {

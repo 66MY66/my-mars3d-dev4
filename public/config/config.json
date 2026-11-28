@@ -2826,6 +2826,76 @@
       }
     },
     {
+      "id": 802005,
+      "pid": 103,
+      "name": "房屋损毁评估（接口数据）",
+      "type": "mvt",
+      "url": "/api/tipg/collections/public.rs_bd_20261124_1700/tiles/WebMercatorQuad/{z}/{x}/{y}?f=mvt",
+      "minimumLevel": 6,
+      "maximumLevel": 20,
+      "show": false,
+      "flyTo": true,
+      "hasOpacity": true,
+      "rectangle": {
+        "xmin": 100.4,
+        "ymin": 23.3,
+        "xmax": 103.8,
+        "ymax": 31.2
+      },
+      "center": {
+        "lng": 103.6,
+        "lat": 30.96,
+        "alt": 12000,
+        "heading": 0,
+        "pitch": -90
+      },
+      "metadata": {
+        "source": "PostGIS TiPG",
+        "collection": "public.rs_bd_20261124_1700",
+        "item": "BD-20261124-1700-01a20c34",
+        "fields": ["building_id", "damage_class", "confidence", "quality_status", "floor_area", "econ_loss", "city_name", "county_name", "dmg_label", "dmg_color"]
+      }
+    },
+    {
+      "id": 802006,
+      "pid": 103,
+      "name": "房屋抗震脆弱性（接口数据）",
+      "type": "geojson",
+      "url": "/api/tipg/collections/public.rs_sv_8cdd3e3825d0/items?limit=1000",
+      "show": false,
+      "flyTo": true,
+      "hasOpacity": true,
+      "rectangle": {
+        "xmin": 100.6,
+        "ymin": 23.4,
+        "xmax": 106.2,
+        "ymax": 30.9
+      },
+      "center": {
+        "lng": 103.5,
+        "lat": 29.5,
+        "alt": 80000,
+        "heading": 0,
+        "pitch": -90
+      },
+      "symbol": {
+        "type": "point",
+        "styleOptions": {
+          "color": "#52c41a",
+          "pixelSize": 8,
+          "outline": true,
+          "outlineColor": "#ffffff",
+          "outlineWidth": 1
+        }
+      },
+      "popup": "建筑：{building_id}<br/>等级：{level}<br/>评分：{score}<br/>烈度：{intensity}<br/>用途：{function}<br/>建成年代：{age}",
+      "metadata": {
+        "source": "PostGIS TiPG",
+        "collection": "public.rs_sv_8cdd3e3825d0",
+        "fields": ["building_id", "height", "function", "age", "quality", "score", "level", "intensity"]
+      }
+    },
+    {
       "id": 802003,
       "pid": 103,
       "name": "震后道路损毁评估线 (真实 13 段)",

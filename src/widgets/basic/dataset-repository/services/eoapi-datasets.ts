@@ -1850,31 +1850,48 @@ function rememberDataset(saved: Record<string, any>, datasetId: string, record: 
   }
 }
 
+function migrateLegacyManifest(record: any) {
+  const layers = record?.manifest?.layers
+  if (!Array.isArray(layers)) { return }
+  for (const layer of layers) {
+    const options = layer?.options
+    if (options && options.imageBounds && !options.bbox) {
+      options.bbox = options.imageBounds
+      delete options.imageBounds
+    }
+  }
+}
+
+function bundledSarManifest(): Manifest {
+  return {
+    manifestVersion: "1.0",
+    createdAt: Date.parse("2026-10-28T00:00:00Z"),
+    viewState: { bbox: [100.7, 24.2, 103.1, 26.1] },
+    layers: [{
+      id: "synthetic_sar_backscatter",
+      name: "合成 Sentinel-1 SAR 后向散射影像",
+      sourceType: "image",
+      sourceRef: "/data/sar/synthetic-sar-backscatter.png",
+      visible: true,
+      opacity: 1,
+      order: 0,
+      options: { styleProfile: "sar", bbox: [100.7, 24.2, 103.1, 26.1] }
+    }]
+  } as Manifest
+}
+
 function ensureBundledDemoDatasets() {
   if (typeof localStorage === "undefined") {
     return
   }
-  const DEMO_IDS = [
-    MULTI_LAYER_DATASET_ID,
-    LAYER_LOADING_ACCEPTANCE_DATASET_ID,
-    BUNDLED_YUNNAN_EQ_ID,
-    "local_yunnan_prefecture_eq",
-    "local_yunnan_basegeo",
-    "local_yunnan_imagery",
-    "local_sar_demo"
-  ]
-  try {
-    const saved = JSON.parse(localStorage.getItem("eoapi_manifests") || "{}")
-    let changed = false
-    for (const id of DEMO_IDS) {
-      if (id in saved) {
-        delete saved[id]
-        changed = true
-      }
+    try {
+      const saved = JSON.parse(localStorage.getItem("eoapi_manifests") || "{}")
+    for (const record of Object.values(saved)) {
+      migrateLegacyManifest(record)
     }
-    if (changed) {
-      localStorage.setItem("eoapi_manifests", JSON.stringify(saved))
-    }
+    rememberDataset(saved, "local_sar_demo", { name: "合成 SAR 后向散射影像", tags: ["SAR", "栅格", "演示数据"], visibility: "private", createdAt: Date.now(), manifest: bundledSarManifest() })
+    rememberDataset(saved, LAYER_LOADING_ACCEPTANCE_DATASET_ID, { name: "图层数据接入综合验收数据集", tags: ["图层验收", "栅格", "MVT", "公开服务"], visibility: "private", createdAt: Date.now(), manifest: bundledLayerLoadingAcceptanceManifest() })
+    localStorage.setItem("eoapi_manifests", JSON.stringify(saved))
   } catch {
   }
 }

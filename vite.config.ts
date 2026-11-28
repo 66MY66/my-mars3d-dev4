@@ -113,6 +113,12 @@ export default ({ mode }: ConfigEnv) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/eoapi/, "")
         },
+        // TiPG 代理配置 - 房屋损毁与房屋抗震矢量数据
+        "/api/tipg": {
+          target: "http://192.168.10.15:5953",
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/tipg/, "")
+        },
         // Arrow 极速通道 - stac-arrow sidecar（二进制 IPC，绕开 JSON hydrate）
         "/api/arrow": {
           target: "http://192.168.10.15:5962",
