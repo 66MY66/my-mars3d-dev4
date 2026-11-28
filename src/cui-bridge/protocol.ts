@@ -39,6 +39,16 @@ export const satelliteProtocolVersion = "1.0" as const
 export const hostInstanceId = "cui-main" as const
 export const hostProjectName = "地震预测与防震减灾卫星遥感平台" as const
 
+export const satelliteCapabilities = [
+  "route.navigate",
+  "ui.panel.open",
+  "ui.panel.close",
+  "map.locate",
+  "panel.open"
+] as const
+
+export type SatelliteCapability = (typeof satelliteCapabilities)[number]
+
 export type HostContext = {
   id: string
   label: string

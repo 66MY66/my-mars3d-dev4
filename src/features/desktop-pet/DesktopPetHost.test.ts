@@ -135,7 +135,7 @@ describe("DesktopPetHost", () => {
       type: "host.init",
       payload: expect.objectContaining({
         theme: "dark",
-        capabilities: ["map.locate", "panel.open"],
+        capabilities: ["route.navigate", "ui.panel.open", "ui.panel.close", "map.locate", "panel.open"],
         context: null
       })
     }), "http://192.168.10.15:6060")

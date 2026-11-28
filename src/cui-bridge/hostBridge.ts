@@ -5,16 +5,38 @@ import {
   hostInstanceId,
   hostProjectName,
   satelliteChannel,
+  satelliteCapabilities,
   satelliteProtocolVersion,
   type HostContext,
   type SatelliteEnvelope
 } from "@/cui-bridge/protocol"
 
-const hostCommands = new Set(["map.locate", "panel.open"])
+const hostCommands = new Set<string>(satelliteCapabilities)
+
+function currentRoute() {
+  const path = `${window.location.pathname}${window.location.hash}`
+  if (path.includes("/satellite/data-pool")) {
+    return "satellite.dataPool"
+  }
+  if (path.includes("/satellite/metadata")) {
+    return "satellite.metadata"
+  }
+  if (path.includes("/satellite/catalog")) {
+    return "satellite.catalog"
+  }
+  if (path.includes("/satellite/query")) {
+    return "satellite.query"
+  }
+  if (path.includes("/satellite/share")) {
+    return "satellite.share"
+  }
+  return "map"
+}
 
 export function buildHostInit(
   theme: "light" | "dark",
   context: HostContext,
+  route: string = currentRoute(),
   instanceId: string = hostInstanceId
 ): SatelliteEnvelope {
   return {
@@ -25,14 +47,15 @@ export function buildHostInit(
     payload: {
       theme,
       projectName: hostProjectName,
-      capabilities: ["map.locate", "panel.open"],
+      route,
+      capabilities: [...satelliteCapabilities],
       context
     }
   }
 }
 
 export function currentHostInit(instanceId: string = hostInstanceId): SatelliteEnvelope {
-  return buildHostInit(getCurrentTheme(), getHostContext(), instanceId)
+  return buildHostInit(getCurrentTheme(), getHostContext(), currentRoute(), instanceId)
 }
 
 export function buildHostTheme(

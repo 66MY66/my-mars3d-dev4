@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { commandBus } from "@/core/commandBus"
-import { initSatelliteBridge } from "@/cui-bridge/hostBridge"
+import { buildHostInit, initSatelliteBridge } from "@/cui-bridge/hostBridge"
 import { satelliteChannel, satelliteProtocolVersion } from "@/cui-bridge/protocol"
 
 describe("satellite host bridge", () => {
@@ -76,6 +76,22 @@ describe("satellite host bridge", () => {
     dispose()
   })
 
+  it("builds the complete project command catalog and current route", () => {
+    expect(buildHostInit("light", null, "map", "cui-main")).toEqual(expect.objectContaining({
+      type: "host.init",
+      payload: expect.objectContaining({
+        route: "map",
+        capabilities: [
+          "route.navigate",
+          "ui.panel.open",
+          "ui.panel.close",
+          "map.locate",
+          "panel.open"
+        ]
+      })
+    }))
+  })
+
   it("ignores a satellite command from another origin", async () => {
     const handler = vi.fn(() => ({ success: true as const }))
     commandBus.register("panel.open", handler)
@@ -92,6 +108,47 @@ describe("satellite host bridge", () => {
 
     expect(handler).not.toHaveBeenCalled()
     expect(target.postMessage).not.toHaveBeenCalled()
+    dispose()
+  })
+
+  it("accepts the five fixed project commands and returns matching results", async () => {
+    const handlers = new Map<string, ReturnType<typeof vi.fn>>()
+    const expected = [
+      ["route.navigate", { route: "satellite.dataPool" }],
+      ["ui.panel.open", { panel: "layer" }],
+      ["ui.panel.close", { panel: "layer" }],
+      ["map.locate", { target: "ALT-SC-001", center: [104, 30] }],
+      ["panel.open", { name: "judgment", target: "ALT-SC-001" }]
+    ] as const
+    for (const [command] of expected) {
+      const handler = vi.fn(() => ({ success: true as const, data: { command } }))
+      handlers.set(command, handler)
+      commandBus.register(command, handler)
+    }
+
+    const target = { postMessage: vi.fn() } as unknown as Window
+    const dispose = initSatelliteBridge(() => target, "http://192.168.10.15:6060")
+    for (const [index, [command, args]] of expected.entries()) {
+      dispatch(target, "http://192.168.10.15:6060", {
+        channel: satelliteChannel,
+        version: satelliteProtocolVersion,
+        instanceId: "cui-main",
+        type: "cmd.execute",
+        requestId: `fixed-${index}`,
+        payload: { command, arguments: args }
+      })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    for (const [command, args] of expected) {
+      expect(handlers.get(command)).toHaveBeenCalledWith(args)
+    }
+    expect(target.postMessage).toHaveBeenCalledTimes(expected.length)
+    expect(target.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: "cmd.result",
+      requestId: "fixed-0",
+      payload: { command: "route.navigate", success: true, data: { command: "route.navigate" } }
+    }), "http://192.168.10.15:6060")
     dispose()
   })
 })

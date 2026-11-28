@@ -40,6 +40,7 @@ type Msg = { id: string; role: "user" | "system"; text: string }
 const input = ref("")
 const messages = ref<Msg[]>([])
 const pending = new Map<string, string>()
+const hostOrigin = window.location.origin
 
 const context = reactive({
   pageId: "unknown",
@@ -60,7 +61,7 @@ function sendCmd(cmd: string, args?: any) {
     payload: { cmd, args }
   }
   pending.set(requestId, cmd)
-  window.parent.postMessage(msg, "*")
+  window.parent.postMessage(msg, hostOrigin)
   push("user", `${cmd}${args ? " " + JSON.stringify(args) : ""}`)
 }
 
@@ -102,6 +103,9 @@ function handleResult(msg: CmdResultMessage) {
 }
 
 function onMessage(evt: MessageEvent) {
+  if (evt.source !== window.parent || evt.origin !== hostOrigin) {
+    return
+  }
   const msg = evt.data as AnyBridgeMessage
   if (!msg || msg.version !== protocolVersion) {
     return
