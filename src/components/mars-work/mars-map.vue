@@ -383,11 +383,34 @@
       </div>
       <div class="identify-panel-body">
         <div class="identify-detail-list">
-          <div v-for="row in precursorDetailRows" :key="row.label" class="identify-detail-row">
+          <div v-for="(row, rowIndex) in precursorDetailRows" :key="row.label" class="identify-detail-row" :class="{ stacked: rowIndex > 0 }">
             <div class="k">{{ row.label }}</div>
-            <div class="v">{{ row.value }}</div>
+            <div class="identify-detail-value">
+              <input
+                v-if="isPrecursorFieldEditable(rowIndex) && editingPrecursorField === getPrecursorFieldKey(rowIndex)"
+                v-model="precursorDetailDraft[getPrecursorFieldKey(rowIndex)!]"
+                class="identify-detail-input"
+                :type="getPrecursorFieldInputType(rowIndex)"
+                :step="getPrecursorFieldInputType(rowIndex) === 'number' ? 'any' : undefined"
+              />
+              <span v-else class="v">{{ getPrecursorFieldDisplayValue(row, rowIndex) }}</span>
+              <button
+                v-if="isPrecursorFieldEditable(rowIndex)"
+                class="identify-edit-btn"
+                type="button"
+                :aria-label="editingPrecursorField === getPrecursorFieldKey(rowIndex) ? `完成编辑${row.label}` : `编辑${row.label}`"
+                :title="editingPrecursorField === getPrecursorFieldKey(rowIndex) ? '完成编辑' : '编辑'"
+                @click="togglePrecursorField(getPrecursorFieldKey(rowIndex)!)"
+              >
+                {{ editingPrecursorField === getPrecursorFieldKey(rowIndex) ? '✓' : '✎' }}
+              </button>
+            </div>
           </div>
         </div>
+      </div>
+      <div class="identify-detail-footer">
+        <button class="btn identify-confirm-btn identify-confirm-btn-secondary" type="button">确认</button>
+        <button class="btn identify-confirm-btn identify-confirm-btn-primary" type="button">确认修改</button>
       </div>
     </div>
   </div>
@@ -1171,6 +1194,9 @@ const identifySelectedItem = computed(() => {
   return identify.items.find((x) => x.idx === identify.selectedIdx) || null
 })
 const precursorDetailDismissed = ref(false)
+const editingPrecursorField = ref<string | null>(null)
+const precursorDetailDraft = reactive<Record<string, string>>({})
+const precursorEditableFieldKeys = ["time", "durationDays", "lng", "lat", "areaM2", "tempDiff"] as const
 const precursorDetailVisible = computed(() => {
   return identifyVisible.value && identify.category === "precursor" && identifySelectedItem.value != null && !precursorDetailDismissed.value
 })
@@ -1190,6 +1216,29 @@ const precursorDetailRows = computed(() => {
     { label: "最大温差", value: formatIdentifyTempDiffK(props.tempDiff ?? props.diff_max ?? props.temperatureDiff ?? props.tempDiffC) }
   ]
 })
+watch(
+  identifySelectedItem,
+  (item) => {
+    editingPrecursorField.value = null
+    for (const key of precursorEditableFieldKeys) {
+      delete precursorDetailDraft[key]
+    }
+    if (!item) {
+      return
+    }
+    const props = item.props || {}
+    Object.assign(precursorDetailDraft, {
+      time: props.time == null ? "" : String(props.time),
+      durationDays: (props.durationDays ?? props.consec_days) == null ? "" : String(props.durationDays ?? props.consec_days),
+      lng: Number.isFinite(item.lng) ? String(item.lng) : "",
+      lat: Number.isFinite(item.lat) ? String(item.lat) : "",
+      areaM2: (props.areaM2 ?? props.anomalyAreaM2) == null ? "" : String(props.areaM2 ?? props.anomalyAreaM2),
+      tempDiff: (props.tempDiff ?? props.diff_max ?? props.temperatureDiff ?? props.tempDiffC) == null ? "" : String(props.tempDiff ?? props.diff_max ?? props.temperatureDiff ?? props.tempDiffC)
+    })
+  },
+  { immediate: true }
+)
+
 const IDENTIFY_DETAIL_WIDTH = 300
 const IDENTIFY_DETAIL_GAP = 8
 const identifyDetailFrame = reactive({ left: 0, top: 0, height: 0 })
@@ -1283,6 +1332,27 @@ function formatIdentifyText(value: unknown) {
     return "—"
   }
   return String(value)
+}
+
+function getPrecursorFieldKey(index: number) {
+  return precursorEditableFieldKeys[index - 1] || null
+}
+
+function isPrecursorFieldEditable(index: number) {
+  return index > 0 && index <= precursorEditableFieldKeys.length
+}
+
+function getPrecursorFieldInputType(index: number) {
+  return index === 1 ? "date" : "number"
+}
+
+function getPrecursorFieldDisplayValue(row: { value: string }, index: number) {
+  const key = getPrecursorFieldKey(index)
+  return key && precursorDetailDraft[key] != null ? precursorDetailDraft[key] : row.value
+}
+
+function togglePrecursorField(key: string) {
+  editingPrecursorField.value = editingPrecursorField.value === key ? null : key
 }
 
 function formatIdentifyDuration(value: unknown) {
@@ -5575,6 +5645,9 @@ onUnmounted(() => {
 }
 
 .identify-detail-panel .identify-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   align-content: start;
 }
 
@@ -5591,9 +5664,103 @@ onUnmounted(() => {
   align-items: start;
 }
 
+.identify-detail-row.stacked {
+  display: block;
+}
+
+.identify-detail-row.stacked > .k {
+  margin-bottom: 6px;
+}
+
 .identify-detail-row .v {
   text-align: left;
   word-break: break-all;
+}
+
+.identify-detail-value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.identify-detail-value .v,
+.identify-detail-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.identify-detail-input {
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--primary);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.12);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.identify-edit-btn {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.identify-edit-btn:hover,
+.identify-edit-btn:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary);
+  outline: none;
+}
+
+.identify-detail-footer {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--overlay-border);
+  background: transparent;
+}
+
+.identify-detail-footer .btn {
+  min-width: 0;
+  flex: 1 1 0;
+  height: 38px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.identify-confirm-btn-secondary {
+  border-color: var(--overlay-border) !important;
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+.identify-confirm-btn-primary {
+  border-color: var(--overlay-border) !important;
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+.identify-confirm-btn:hover,
+.identify-confirm-btn:focus-visible {
+  border-color: var(--primary) !important;
+  background: rgba(45, 140, 240, 0.16) !important;
+  box-shadow: var(--focus-ring-shadow);
+  outline: none;
+}
+
+.identify-confirm-btn:active {
+  border-color: var(--primary) !important;
+  background: rgba(45, 140, 240, 0.26) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
+  transform: translateY(1px);
 }
 
 .identify-panel .btn {
