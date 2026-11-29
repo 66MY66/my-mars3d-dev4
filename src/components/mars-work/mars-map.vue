@@ -354,7 +354,7 @@
               type="button"
               class="result-item"
               :class="{ selected: identify.selectedIdx === it.idx }"
-              @click="selectIdentifyItem(it.idx)"
+              @click.stop="selectIdentifyItem(it.idx, 'list')"
             >
               <div class="r-title">{{ it.title }}</div>
               <div class="r-meta">{{ it.meta }}</div>
@@ -452,6 +452,7 @@ import {
   type QuickIdentifyJobStatus
 } from "@/api/quickIdentify"
 import { buildIdentifyUiPreview, IDENTIFY_UI_PREVIEW_ENABLED, IDENTIFY_UI_PREVIEW_JOB_ID } from "./identify-ui-preview"
+import { filterAnomalyGeoJSONByRing, queryAnomalyPoints } from "@/api/anomaly-query"
 
 import { useWidget } from "@mars/common/store/widget"
 import { hasPermission } from "@/shell/permission"
@@ -1126,6 +1127,14 @@ watch(
   savePrefs
 )
 watch(
+  () => identify.category,
+  (next, previous) => {
+    if (previous && next !== previous) {
+      clearIdentifyResult()
+    }
+  }
+)
+watch(
   () => [statsUi.autoRefresh, statsUi.reorderMode, statsUi.cardsOrder, statsUi.collapsed, statsUi.level],
   savePrefs,
   { deep: true }
@@ -1174,11 +1183,11 @@ const precursorDetailRows = computed(() => {
   return [
     { label: "前兆监测点名称", value: item.title || "—" },
     { label: "异常时间", value: formatIdentifyText(props.time) },
-    { label: "异常持续时间", value: formatIdentifyDuration(props.duration ?? props.durationHours ?? props.anomalyDuration) },
+    { label: "连续异常天数", value: formatIdentifyDays(props.durationDays ?? props.consec_days) },
     { label: "异常区域经度", value: Number.isFinite(item.lng) ? `${item.lng.toFixed(6)}°` : "—" },
     { label: "异常区域纬度", value: Number.isFinite(item.lat) ? `${item.lat.toFixed(6)}°` : "—" },
     { label: "异常区域面积", value: formatIdentifyArea(props.areaM2 ?? props.anomalyAreaM2) },
-    { label: "异常温差", value: formatIdentifyTempDiff(props.tempDiff ?? props.temperatureDiff ?? props.tempDiffC) }
+    { label: "最大温差", value: formatIdentifyTempDiffK(props.tempDiff ?? props.diff_max ?? props.temperatureDiff ?? props.tempDiffC) }
   ]
 })
 const IDENTIFY_DETAIL_WIDTH = 300
@@ -1283,6 +1292,13 @@ function formatIdentifyDuration(value: unknown) {
   return formatIdentifyText(value)
 }
 
+function formatIdentifyDays(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return `${value}天`
+  }
+  return formatIdentifyText(value)
+}
+
 function formatIdentifyArea(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) {
     return formatArea(value, unitPrefs.area)
@@ -1294,6 +1310,14 @@ function formatIdentifyTempDiff(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value)) {
     const sign = value > 0 ? "+" : ""
     return `${sign}${value.toFixed(1)}℃`
+  }
+  return formatIdentifyText(value)
+}
+
+function formatIdentifyTempDiffK(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const sign = value > 0 ? "+" : ""
+    return `${sign}${value.toFixed(1)}K`
   }
   return formatIdentifyText(value)
 }
@@ -3262,9 +3286,9 @@ function closePrecursorDetail() {
   precursorDetailDismissed.value = true
 }
 
-function selectIdentifyItem(idx: number) {
+function selectIdentifyItem(idx: number, source: "map" | "list" = "map") {
   const reopenClosedDetail = identify.category === "precursor" && precursorDetailDismissed.value
-  const action = reopenClosedDetail ? "focus" : getIdentifyFocusAction(identify.category, identify.selectedIdx, idx)
+  const action = reopenClosedDetail ? "focus" : getIdentifyFocusAction(identify.category, identify.selectedIdx, idx, source)
   if (action === "restore") {
     restorePrecursorOverview()
     return
@@ -3573,6 +3597,32 @@ async function startQuickIdentify(ring: RingLonLat) {
   identify.progress = 0
   identify.error = null
   identifyVisible.value = true
+
+  if (identify.category === "precursor") {
+    try {
+      const result = filterAnomalyGeoJSONByRing(await queryAnomalyPoints(ring), ring)
+      identify.running = false
+      identify.status = "done"
+      identify.progress = 1
+      identify.jobId = null
+      identify.summary = {
+        anomalyCount: result.features.length,
+        anomalyAreaM2: result.features.reduce((sum, feature) => sum + Number(feature.properties.areaM2 || 0), 0)
+      } as any
+      identify.error = null
+      identify.geojson = result
+      paintIdentifyResult(result)
+      nextTick(() => {
+        clampIdentifyPanelToMap()
+        syncIdentifyDetailFrame()
+      })
+    } catch (err: any) {
+      identify.running = false
+      identify.status = "failed"
+      identify.error = err?.message || "异常点查询失败"
+    }
+    return
+  }
 
   // Temporary layout preview. Delete this branch with identify-ui-preview.ts to resume the live job API.
   if (IDENTIFY_UI_PREVIEW_ENABLED) {

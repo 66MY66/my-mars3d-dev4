@@ -1583,10 +1583,17 @@ function isGroupLayer(layer: any): boolean {
 
 // 应用显隐状态到图层（不触发飞到）
 function applyCheckedToLayers(checkedIds: string[]) {
+  let initialLocated = false
   checkedIds.forEach((id) => {
     const layer = mapWork.getLayerById(id)
     if (layer && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)) {
       mapWork.updateLayerShowOnly(layer, true)
+      if (!initialLocated && layer.options?.onWidget && typeof layer.flyTo === "function") {
+        layer.flyTo()
+        initialLocated = true
+        activate({ name: layer.options.onWidget })
+        lastWidget = layer.options.onWidget
+      }
     }
   })
   // 关闭未勾选的图层（排除底图和分组；分组保持存在，显隐由具体图层决定）

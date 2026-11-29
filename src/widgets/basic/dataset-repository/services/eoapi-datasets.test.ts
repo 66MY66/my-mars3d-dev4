@@ -4,6 +4,7 @@ import {
   buildFallbackManifestFromStacItems,
   getLocalDataset,
   getLocalManifests,
+  getItems,
   normalizeDatasetApiRevisionsToStacItems,
   assertSuccessfulImportSessionResponse
 } from "./eoapi-datasets"
@@ -151,6 +152,25 @@ describe("normalizeDatasetApiRevisionsToStacItems", () => {
     expect(typeof out.items[0].properties?.datetime).toBe("string")
     expect(out.items[1].id).toBe("rev_2")
     expect(out.items[1].assets?.manifest?.href).toBe("/datasets/DS/revisions/rev_2/manifest")
+  })
+})
+
+describe("bundled timeline demonstration dataset", () => {
+  it("registers three dated local items with playable GeoJSON assets", async () => {
+    localStorage.clear()
+
+    const datasets = getLocalManifests()
+    expect(datasets.some((item) => item.datasetId === "local_timeline_yunnan_eq")).toBe(true)
+
+    const result = await getItems("local_timeline_yunnan_eq", { limit: 20 })
+    expect(result.success).toBe(true)
+    expect(result.data).toHaveLength(3)
+    expect(result.data?.map((item) => item.properties.datetime)).toEqual([
+      "2025-12-31T00:00:00.000Z",
+      "2024-12-31T00:00:00.000Z",
+      "2023-12-31T00:00:00.000Z"
+    ])
+    expect(result.data?.every((item) => item.assets?.data?.href && item.bbox?.length === 4)).toBe(true)
   })
 })
 

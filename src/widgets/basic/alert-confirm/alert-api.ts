@@ -1,5 +1,6 @@
 import axios from "axios"
 import type { AlertAnalysisDataset, AlertDay, AlertPoint } from "./analysis-model"
+import { updateRecord, type RecordUpdateResponse } from "@/api/record-update"
 
 export const ALERT_API_PATH = "/api/geo-anomaly-alerts"
 const REQUEST_OPTIONS = { timeout: 10_000 }
@@ -79,6 +80,11 @@ export async function confirmGeoAnomalyPoints(ids: number[]): Promise<{ confirme
   const response = await axios.post(ALERT_API_PATH, { confirm: { ids } }, REQUEST_OPTIONS)
   if (!isRecord(response.data) || !Number.isInteger(response.data.confirmed)) { throw new Error("确认响应格式无效") }
   return { confirmed: response.data.confirmed as number }
+}
+
+export function updateGeoAnomalyPoint(id: number, updates: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<RecordUpdateResponse> {
+  if (!Number.isInteger(id)) { return Promise.reject(new Error("异常点id必须是整数")) }
+  return updateRecord({ table: "geo_anomaly.geo_anomaly_points", record_id: id, updates }, fetcher)
 }
 
 function cloneDataset(dataset: AlertAnalysisDataset): AlertAnalysisDataset {

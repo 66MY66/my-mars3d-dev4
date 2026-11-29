@@ -136,6 +136,17 @@ export default ({ mode }: ConfigEnv) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/rs-products/, "")
         },
+        // 异常范围查询接口文档要求保留完整的 /api/r/anomaly_query 路径
+        "/api/r/anomaly_query": {
+          target: "http://192.168.10.15:6080",
+          changeOrigin: true,
+          rewrite: (path) => path
+        },
+        "/api/r": {
+          target: "http://192.168.10.15:6080",
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/r/, "")
+        },
         // TiTiler 代理配置 - 仅匹配 /api/titiler 本身及其子路径
         "^/api/titiler(?:/|$)": {
           target: "http://192.168.10.15:5952",

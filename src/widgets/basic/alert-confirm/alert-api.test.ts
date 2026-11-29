@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ALERT_API_PATH,
   confirmGeoAnomalyPoints,
+  updateGeoAnomalyPoint,
   createAlertSnapshotStore,
   mapAlertResponse,
   queryGeoAnomalyAlerts
@@ -63,6 +64,12 @@ describe("告警接口响应映射", () => {
     await confirmGeoAnomalyPoints([1650])
     expect(post).toHaveBeenNthCalledWith(1, ALERT_API_PATH, {}, { timeout: 10_000 })
     expect(post).toHaveBeenNthCalledWith(2, ALERT_API_PATH, { confirm: { ids: [1650] } }, { timeout: 10_000 })
+  })
+
+  it("supports single-point corrections through record_update", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true, table: "geo_anomaly.geo_anomaly_points", rows_affected: 1, updated_fields: ["severity"] }), { status: 200 }))
+    await expect(updateGeoAnomalyPoint(1650, { severity: 0.88 }, fetcher)).resolves.toMatchObject({ ok: true, rows_affected: 1 })
+    expect(fetcher).toHaveBeenCalledWith("/api/r/record_update", expect.objectContaining({ method: "POST" }))
   })
 })
 

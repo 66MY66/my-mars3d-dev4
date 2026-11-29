@@ -1592,6 +1592,7 @@ export default {
 // ============ 本地存储管理 ============
 
 const BUNDLED_YUNNAN_EQ_ID = "local_yunnan_usgs_eq"
+const BUNDLED_TIMELINE_YUNNAN_EQ_ID = "local_timeline_yunnan_eq"
 
 function bundledDemoAsset(fileName: string) {
   const base = String(import.meta.env.BASE_URL || "/")
@@ -1640,6 +1641,31 @@ function bundledEarthquakeManifest(year: number): Manifest {
     },
     layers: [bundledEarthquakeLayer(year)]
   } as Manifest
+}
+
+function bundledTimelineYunnanEarthquakeDataset() {
+  const years = [2023, 2024, 2025]
+  const revisionManifests: Record<string, Manifest> = {}
+  const revisions = years.map((year) => {
+    const revisionId = `timeline_${year}`
+    revisionManifests[revisionId] = bundledEarthquakeManifest(year)
+    return {
+      revisionId,
+      message: `${year}年云南地震观测（USGS）`,
+      createdAt: Date.parse(`${year}-12-31T00:00:00Z`)
+    }
+  })
+
+  return {
+    name: "云南地震时空演化（USGS）",
+    description: "用于时间轴演化测试的 2023—2025 年云南地震公开观测数据。",
+    tags: ["时间轴", "多时相", "USGS", "GeoJSON"],
+    visibility: "private",
+    manifest: revisionManifests.timeline_2025,
+    revisionManifests,
+    revisions,
+    createdAt: Date.parse("2023-12-31T00:00:00Z")
+  }
 }
 
 const YUNNAN_BBOX = [97.5, 21, 105.5, 32]
@@ -1890,6 +1916,7 @@ function ensureBundledDemoDatasets() {
       migrateLegacyManifest(record)
     }
     rememberDataset(saved, "local_sar_demo", { name: "合成 SAR 后向散射影像", tags: ["SAR", "栅格", "演示数据"], visibility: "private", createdAt: Date.now(), manifest: bundledSarManifest() })
+    rememberDataset(saved, BUNDLED_TIMELINE_YUNNAN_EQ_ID, bundledTimelineYunnanEarthquakeDataset())
     rememberDataset(saved, LAYER_LOADING_ACCEPTANCE_DATASET_ID, { name: "图层数据接入综合验收数据集", tags: ["图层验收", "栅格", "MVT", "公开服务"], visibility: "private", createdAt: Date.now(), manifest: bundledLayerLoadingAcceptanceManifest() })
     localStorage.setItem("eoapi_manifests", JSON.stringify(saved))
   } catch {

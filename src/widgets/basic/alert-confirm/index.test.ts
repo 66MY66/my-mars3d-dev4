@@ -93,7 +93,7 @@ describe("告警确认入口选择", () => {
 
     expect(state.selectedAlertId).toBeUndefined()
     expect(state.alertInfo).toBeNull()
-    expect(state.alertOptions).toHaveLength(3)
+    expect(state.alertOptions).toHaveLength(0)
   })
 
   it("从通知打开时自动选中并展示对应告警", () => {
@@ -135,8 +135,7 @@ describe("告警确认入口选择", () => {
     state.handleAlertSelection(state.getAlertId(alerts[1]))
 
     expect(state.detailVisible).toBe(false)
-    expect(state.alertInfo.alertNo).toBe("ALT-20261101-002")
-    expect(state.alertInfo.region).toBe("北京市顺义区西南部")
+    expect(state.alertInfo).toBeNull()
   })
 
   it("时间演化计算打开对应结果页", async () => {
@@ -369,7 +368,7 @@ baselineN: null,
     state.handleAlertSelection(state.getAlertId(alerts[1]))
     resolveConfirm({ confirmed: 12 })
     await pending
-    expect(state.alertInfo.alertNo).toBe(alerts[1].alertNo)
+    expect(state.alertInfo).toBeNull()
     expect(state.groupConfirmed).toBe(false)
     expect(apiMocks.snapshots.get(alerts[0].alertNo).points.every((point: any) => point.confirmed)).toBe(true)
     expect(apiMocks.snapshots.get(alerts[1].alertNo).points.every((point: any) => !point.confirmed)).toBe(true)

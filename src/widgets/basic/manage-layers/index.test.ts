@@ -864,7 +864,9 @@ describe("manage-layers/index.vue", () => {
     vm.deleteTargetTitle = "灾后真彩影像"
     vm.deleteDialogOpen = true
     getAllLayers.mockImplementation(() => [vectorLayerFixture])
-    getLayrsTree.mockReturnValueOnce({ tree: [] })
+    // The delete event rebuilds the tree on the next tick as well; keep the
+    // mock consistent with the removed layer for every rebuild.
+    getLayrsTree.mockReturnValue({ tree: [] })
 
     vm.confirmDelete()
     await flushUi()

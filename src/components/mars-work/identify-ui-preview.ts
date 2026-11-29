@@ -5,7 +5,8 @@ import type { DeformationMethod, MacroAnomalyType, PrecursorAnomalyType, QuickId
  * Delete this file and the IDENTIFY_UI_PREVIEW_ENABLED branch in mars-map.vue
  * when the layout review is finished. It does not replace the identify API.
  */
-export const IDENTIFY_UI_PREVIEW_ENABLED = true
+// 正式运行使用后端识别结果，预览数据仅保留实现文件供历史布局参考。
+export const IDENTIFY_UI_PREVIEW_ENABLED = false
 export const IDENTIFY_UI_PREVIEW_JOB_ID = "ui-preview"
 
 type PreviewRing = Array<[number, number]>
