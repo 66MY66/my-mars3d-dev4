@@ -233,6 +233,7 @@ import { MAX_LAYERS } from "../dataset-repository/services/layer-constraints"
 import { applyDefaultRasterStyleOptions, isImageryRasterSourceType } from "../dataset-repository/services/layer-style-defaults"
 import { removePersistedSession } from "../current-task/map"
 import { buildProfiledLayerPropertySections } from "./layer-property-details"
+import { getLayerDisplayName } from "./layer-display-name"
 
 const { activate, disable, updateWidget, currentWidget } = useWidget()
 useLifecycle(mapWork)
@@ -1766,7 +1767,7 @@ function initTree() {
       const layerKey = String(layer?.id ?? item.id)
       item.layerId = layerKey
       item.key = layerKey // 树控件 api 需要的唯一标识，必须和地图图层 id 相同
-      item.title = item.name || `未命名(${layer.type})` // 树控件api需要的显示文本字段
+      item.title = getLayerDisplayName(item.name || `未命名(${layer.type})`, item.id) // 树控件api需要的显示文本字段
 
       item.hasZIndex = layer.hasZIndex // 当前vue绑定使用的属性
       item.hasOpacity = layer.hasOpacity

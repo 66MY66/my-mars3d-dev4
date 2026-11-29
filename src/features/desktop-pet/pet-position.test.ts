@@ -13,13 +13,13 @@ describe("desktop pet positioning", () => {
     const viewport = { width: 1200, height: 800 }
     const pet = { width: 190, height: 250 }
 
-    expect(clampPetPosition({ x: -80, y: -30 }, viewport, pet)).toEqual({ x: 12, y: 12 })
-    expect(clampPetPosition({ x: 1180, y: 790 }, viewport, pet)).toEqual({ x: 998, y: 538 })
+    expect(clampPetPosition({ x: -80, y: -30 }, viewport, pet)).toEqual({ x: 16, y: 16 })
+    expect(clampPetPosition({ x: 1180, y: 790 }, viewport, pet)).toEqual({ x: 994, y: 534 })
   })
 
   it("still exposes a reachable drag area when the viewport is smaller than the pet", () => {
     expect(
       clampPetPosition({ x: 200, y: 200 }, { width: 120, height: 100 }, { width: 190, height: 250 })
-    ).toEqual({ x: 12, y: 12 })
+    ).toEqual({ x: 16, y: 16 })
   })
 })

@@ -86,6 +86,41 @@ export function getAllLayers(): any[] {
   }
 }
 
+export function collectVisibleLayerIds(layers: any[], excludedGroupIds: Set<string> = new Set()): Set<string> {
+  const layerList = Array.isArray(layers) ? layers : []
+  const excluded = new Set(Array.from(excludedGroupIds).map(String))
+  const byId = new Map<string, any>()
+  layerList.forEach((layer) => {
+    const id = String(layer?.id ?? "")
+    if (id) {
+      byId.set(id, layer)
+    }
+  })
+  const result = new Set<string>()
+  layerList.forEach((layer) => {
+    const id = String(layer?.id ?? "")
+    if (!id || layer?.show === false || excluded.has(id)) {
+      return
+    }
+    const lineage: string[] = [id]
+    let parentId = layer?.pid ?? layer?.options?.pid
+    for (let i = 0; i < 20 && parentId !== undefined && parentId !== null && String(parentId) !== ""; i++) {
+      const parentKey = String(parentId)
+      if (excluded.has(parentKey)) {
+        return
+      }
+      const parent = byId.get(parentKey)
+      if (!parent) {
+        break
+      }
+      lineage.push(parentKey)
+      parentId = parent?.pid ?? parent?.options?.pid
+    }
+    lineage.forEach((key) => result.add(key))
+  })
+  return result
+}
+
 const IMPORT_GROUP_RE = /^(eoapi|myrepo|stac)_group_(.+)_(\d+)$/
 
 function scopeOfGroup(groupId: string): string {

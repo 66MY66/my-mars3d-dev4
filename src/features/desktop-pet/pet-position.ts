@@ -8,7 +8,7 @@ export interface Position {
   y: number
 }
 
-export const PET_VIEWPORT_GAP = 12
+export const PET_VIEWPORT_GAP = 16
 
 export function clampPetPosition(position: Position, viewport: Size, pet: Size): Position {
   const maxX = Math.max(PET_VIEWPORT_GAP, viewport.width - pet.width - PET_VIEWPORT_GAP)

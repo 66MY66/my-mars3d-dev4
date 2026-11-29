@@ -45,8 +45,8 @@
             <mars-switch :checked="taskLocked" @change="handleReadonlyChange" />
           </a-tooltip>
         </div>
-        <a-tooltip title="默认恢复">
-          <button type="button" class="task-header-icon-btn" aria-label="默认恢复" @click="resetLayout">
+        <a-tooltip title="恢复默认并刷新当前任务">
+          <button type="button" class="task-header-icon-btn" aria-label="默认恢复" :disabled="taskRefreshLoading" @click="refreshCurrentTask">
             <mars-icon icon="refresh" :width="16" />
           </button>
         </a-tooltip>
@@ -57,7 +57,22 @@
             <div class="task-tree">
               <div class="dataset-switch">
                 <span class="tree-icon"><mars-icon icon="bookmark-one" width="16" /></span>
-                <span class="tree-text" :title="currentDatasetTitle">{{ currentDatasetTitle }}</span>
+                <template v-if="!taskTitleEditing">
+                  <span class="tree-text" :title="currentTaskTitle">{{ currentTaskTitle }}</span>
+                  <button type="button" class="task-title-edit" aria-label="编辑当前任务名称" title="编辑当前任务名称" @click="startTaskTitleEdit">
+                    <mars-icon icon="edit" width="14" />
+                  </button>
+                </template>
+                <input
+                  v-else
+                  ref="taskTitleInputRef"
+                  v-model="taskTitleDraft"
+                  class="task-title-input"
+                  aria-label="当前任务名称"
+                  @keydown.enter="saveTaskTitle"
+                  @keydown.esc="cancelTaskTitleEdit"
+                  @blur="saveTaskTitle"
+                >
               </div>
 
               <div class="tree-children">
@@ -79,7 +94,7 @@
 
                 <div class="task-section-content">
                 <div v-show="activeSection === 'layers'" class="tree-panel section-panel">
-                  <div v-if="!selectedGroupId" class="empty">
+                  <div v-if="!treeData.length" class="empty">
                     <a-empty description="暂无可用的任务批次，请先导入到地图" :image-style="{ height: '60px' }" />
                   </div>
                   <div v-else class="layers-panel">
@@ -92,34 +107,10 @@
                         class="layers-search"
                       />
                       <div class="layers-toolbar-row">
-                        <mars-button class="task-round-btn" size="small" :disabled="taskLocked || !selectedGroupId" @click="openFileImport">
-                          导入文件
-                        </mars-button>
-                        <mars-button class="task-round-btn" size="small" type="primary" :disabled="taskLocked || !canSyncNow" @click="syncCurrentSession">
-                          一键同步
-                        </mars-button>
-                      </div>
-                      <div class="layers-toolbar-row">
-                        <mars-button class="task-round-btn" size="small" :disabled="taskLocked || !selectedGroupId" @click="batchShowAllLayers">
-                          批量显示
-                        </mars-button>
-                        <mars-button class="task-round-btn" size="small" :disabled="taskLocked || !selectedGroupId" @click="batchHideAllLayers">
-                          批量隐藏
-                        </mars-button>
-                      </div>
-                      <div class="layers-toolbar-row">
                         <mars-button class="task-round-btn" size="small" type="primary" :disabled="!canOpenSaveDialog" @click="openSaveDialog('save')">
                           保存到我的仓库
                         </mars-button>
                         <mars-button class="task-round-btn" size="small" :disabled="!canOpenSaveDialog" @click="openSaveDialog('publish')">提交发布</mars-button>
-                      </div>
-                      <div class="layers-toolbar-row">
-                        <mars-button class="task-round-btn" size="small" :disabled="taskLocked || !selectedGroupId" @click="startQuickCreate('rectangle')">
-                          框选矩形
-                        </mars-button>
-                        <mars-button class="task-round-btn" size="small" :disabled="taskLocked || !selectedGroupId" @click="startQuickCreate('polygon')">
-                          框选多边形
-                        </mars-button>
                       </div>
                       <a-tooltip v-if="taskLocked" :title="taskLockReason || '已锁定'">
                         <span class="layers-lock">只读中</span>
@@ -633,6 +624,7 @@ const saveDialogOpen = ref(false)
 const saveDialogMode = ref<"save" | "publish">("save")
 const fileImportOpen = ref(false)
 const syncingNow = ref(false)
+const taskRefreshLoading = ref(false)
 const sessionRefreshLoading = ref(false)
 const sessionRefreshText = ref("")
 let sessionRefreshTimer: number | null = null
@@ -1054,13 +1046,57 @@ function optionSource(source: mapWork.DatasetSession["source"]): CurrentDataset[
 
 const activeDatasetId = computed(() => String(currentDataset.value?.datasetId || ""))
 
-const currentDatasetTitle = computed(() => {
-  const current = currentDataset.value
-  if (!current?.datasetId) {
-    return "当前导入数据集"
+const TASK_ID_STORAGE_KEY = "ksh002_current_task_id_v1"
+const TASK_TITLE_STORAGE_KEY = "ksh002_current_task_title_v1"
+
+function formatTaskDate(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}年${month}月${day}日`
+}
+
+function createDefaultTaskId() {
+  const date = new Date()
+  return `TASK-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`
+}
+
+function loadTaskIdentity() {
+  const id = localStorage.getItem(TASK_ID_STORAGE_KEY) || createDefaultTaskId()
+  const defaultTitle = `${id}｜${formatTaskDate()}`
+  const title = localStorage.getItem(TASK_TITLE_STORAGE_KEY) || defaultTitle
+  localStorage.setItem(TASK_ID_STORAGE_KEY, id)
+  localStorage.setItem(TASK_TITLE_STORAGE_KEY, title)
+  return { id, title }
+}
+
+const taskIdentity = loadTaskIdentity()
+const currentTaskId = ref(taskIdentity.id)
+const currentTaskTitle = ref(taskIdentity.title)
+const taskTitleEditing = ref(false)
+const taskTitleDraft = ref(currentTaskTitle.value)
+const taskTitleInputRef = ref<HTMLInputElement | null>(null)
+
+function startTaskTitleEdit() {
+  taskTitleDraft.value = currentTaskTitle.value
+  taskTitleEditing.value = true
+  nextTick(() => taskTitleInputRef.value?.focus())
+}
+
+function saveTaskTitle() {
+  if (!taskTitleEditing.value) {
+    return
   }
-  return current.name || current.datasetId
-})
+  const next = String(taskTitleDraft.value || "").trim()
+  currentTaskTitle.value = next || `${currentTaskId.value}｜${formatTaskDate()}`
+  localStorage.setItem(TASK_TITLE_STORAGE_KEY, currentTaskTitle.value)
+  taskTitleEditing.value = false
+}
+
+function cancelTaskTitleEdit() {
+  taskTitleDraft.value = currentTaskTitle.value
+  taskTitleEditing.value = false
+}
 
 let teardownMapWatch: null | (() => void) = null
 let sidebarObserver: ResizeObserver | null = null
@@ -1669,6 +1705,27 @@ function resetLayout() {
   updateAnchorRect()
 }
 
+async function refreshCurrentTask() {
+  if (taskRefreshLoading.value) {
+    return
+  }
+  taskRefreshLoading.value = true
+  resetLayout()
+  try {
+    systemLayerSnapshot = null
+    refreshSessions()
+    refreshTree()
+    await Promise.all([
+      loadThematicsCount(),
+      loadThematicsJobs(),
+      loadArtifacts(),
+      loadRevisions()
+    ])
+  } finally {
+    taskRefreshLoading.value = false
+  }
+}
+
 type PointerSession = {
   pointerId: number
   startX: number
@@ -1879,9 +1936,8 @@ function isSectionActive(key: TaskSection) {
 function refreshSessions() {
   const all = mapWork.listImportedSessions()
   importedSessions.value = all
-  const id = currentDataset.value?.datasetId || ""
-  const next = id ? all.filter((session) => mapWork.sessionMatchesDataset(session, id)).slice(0, 20) : []
-  sessions.value = next
+  sessions.value = all
+  const next = all
   const preferred = pendingGroupId.value
   if (preferred && next.some((session) => session.groupId === preferred)) {
     selectedGroupId.value = preferred
@@ -2256,6 +2312,7 @@ const opacityValue = ref<Record<string, number>>({})
 const defaultExpandedKeys = ref<string[]>([])
 const prevExpandedKeys = ref<string[] | null>(null)
 const layerCount = ref(0)
+let systemLayerSnapshot: Set<string> | null = null
 
 function normalizeTags(input: any): string[] {
   const raw = input
@@ -2304,66 +2361,90 @@ function filterTreeByKeyword(nodes: any[], keyword: string): { tree: any[]; expa
 }
 
 function refreshTree() {
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    fullTree.value = []
-    treeData.value = []
-    expandedKeys.value = []
-    checkedKeys.value = []
-    selectedKeys.value = []
-    defaultExpandedKeys.value = []
-    prevExpandedKeys.value = null
-    expandedSessionId.value = ""
-    opacityValue.value = {}
-    layerCount.value = 0
-    return
-  }
-
   const showIds: string[] = []
   const openIds: string[] = []
   const opacityMap: Record<string, number> = {}
   let count = 0
+  const sessions = importedSessions.value
+  const sessionGroupIds = new Set(sessions.map((session) => String(session.groupId)))
+  if (!systemLayerSnapshot) {
+    systemLayerSnapshot = mapWork.collectVisibleLayerIds(mapWork.getAllLayers(), sessionGroupIds)
+  }
 
-  const result = mapWork.getLayrsTree({
-    basemaps: false,
-    filter: function (layer: any) {
-      if (!layer?.name) {
-        return false
+  const buildTree = (filter: (layer: any) => boolean) => {
+    const result = mapWork.getLayrsTree({
+      basemaps: false,
+      filter: (layer: any) => !!layer?.name && filter(layer),
+      forEach: function (item: any, layer: any) {
+        item.key = String(item.id)
+        item.title = item.name || `未命名(${layer?.type || "layer"})`
+        item.hasZIndex = !!layer?.hasZIndex
+        item.hasOpacity = !!layer?.hasOpacity
+        item._tags = normalizeTags(layer?.tags ?? layer?.options?.tags ?? layer?.attr?.tags)
+        if (!item.group) {
+          count += 1
+        }
+        opacityMap[String(item.id)] = layer?.opacity ?? 1
+        if (item.show) {
+          showIds.push(String(item.id))
+        }
+        if (item.group && item.open !== false) {
+          openIds.push(String(item.id))
+        }
       }
-      return mapWork.isLayerUnderGroup(layer, groupId)
-    },
-    forEach: function (item: any, layer: any) {
-      item.key = String(item.id)
-      item.title = item.name || `未命名(${layer?.type || "layer"})`
-      item.hasZIndex = !!layer?.hasZIndex
-      item.hasOpacity = !!layer?.hasOpacity
-      item._tags = normalizeTags(layer?.tags ?? layer?.options?.tags ?? layer?.attr?.tags)
-      if (!item.group) {
-        count += 1
-      }
+    })
+    return Array.isArray(result?.tree) ? result.tree : []
+  }
 
-      opacityMap[String(item.id)] = layer?.opacity ?? 1
-      if (item.show) {
-        showIds.push(String(item.id))
-      }
-      if (item.group && item.open !== false) {
-        openIds.push(String(item.id))
-      }
+  const importedNodes = sessions.flatMap((session) => {
+    const groupId = String(session.groupId)
+    const tree = enableGroupDrag(applyDirOrderForTree(buildTree((layer) => mapWork.isLayerUnderGroup(layer, groupId)), groupId))
+    if (!tree.length) {
+      return []
     }
+    const title = `导入：${datasetDisplayName(session.datasetId, session.groupName)}`
+    return [{
+      id: `__task_import_${groupId}`,
+      key: `__task_import_${groupId}`,
+      title,
+      name: title,
+      group: true,
+      open: true,
+      disabled: true,
+      disableCheckbox: true,
+      children: tree
+    }]
   })
 
-  const tree = Array.isArray(result?.tree) ? result.tree : []
-  const orderedTree = enableGroupDrag(applyDirOrderForTree(tree, groupId))
-  fullTree.value = orderedTree
-  treeData.value = orderedTree
+  const systemTree = enableGroupDrag(buildTree((layer) => {
+    if (!systemLayerSnapshot?.has(String(layer?.id))) {
+      return false
+    }
+    for (const groupId of sessionGroupIds) {
+      if (mapWork.isLayerUnderGroup(layer, groupId)) {
+        return false
+      }
+    }
+    return true
+  }))
+  const aggregateTree: any[] = []
+  if (importedNodes.length) {
+    aggregateTree.push({ id: "__task_import_root__", key: "__task_import_root__", title: "导入图层", name: "导入图层", group: true, open: true, disabled: true, disableCheckbox: true, children: importedNodes })
+  }
+  if (systemTree.length) {
+    aggregateTree.push({ id: "__task_system_root__", key: "__task_system_root__", title: "系统图层", name: "系统图层", group: true, open: true, disabled: true, disableCheckbox: true, children: systemTree })
+  }
+
+  fullTree.value = aggregateTree
+  treeData.value = aggregateTree
   opacityValue.value = opacityMap
   layerCount.value = count
 
   checkedKeys.value = showIds
-  const aliveKeys = collectTreeKeys(orderedTree)
-  if (expandedSessionId.value !== String(groupId)) {
+  const aliveKeys = collectTreeKeys(aggregateTree)
+  if (expandedSessionId.value !== "__aggregate__") {
     expandedKeys.value = openIds.filter((id) => aliveKeys.has(id))
-    expandedSessionId.value = String(groupId)
+    expandedSessionId.value = "__aggregate__"
   } else {
     expandedKeys.value = expandedKeys.value.map(String).filter((id) => aliveKeys.has(id))
   }
@@ -4341,6 +4422,36 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.task-title-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.task-title-edit:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+.task-title-input {
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: inherit;
+  background: var(--bg-primary);
 }
 
 .tree-spacer {

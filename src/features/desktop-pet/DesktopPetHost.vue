@@ -5,12 +5,18 @@
     data-desktop-pet-host
     :class="{ 'is-dragging': dragging }"
     :style="hostStyle"
-    @click="onClick"
-    @pointerdown.stop="onPointerDown"
-    @pointerenter="onPointerEnter"
-    @pointerleave="onPointerLeave"
   >
-    <BoyaPet :look-x="lookX" :look-y="lookY" :mode="mode" speech="" @click="onClick" />
+    <div
+      ref="interactionRef"
+      class="desktop-pet-interaction"
+      data-desktop-pet-interaction
+      @click="onClick"
+      @pointerdown.stop="onPointerDown"
+      @pointerenter="onPointerEnter"
+      @pointerleave="onPointerLeave"
+    >
+      <BoyaPet :look-x="lookX" :look-y="lookY" :mode="mode" speech="" @click="onClick" />
+    </div>
   </div>
   <HermesWebUiDialog :open="dialogOpen" :src="hermesWebUiUrl" @close="dialogOpen = false" />
 </template>
@@ -27,6 +33,7 @@ const PET_SIZE = { width: 190, height: 250 }
 const STORAGE_KEY = "syc.desktop-pet.position"
 
 const hostRef = ref<HTMLElement | null>(null)
+const interactionRef = ref<HTMLElement | null>(null)
 const dragging = ref(false)
 const mode = ref<PetMode>("idle")
 const lookX = ref(0)
@@ -85,7 +92,7 @@ function onPointerMove(event: PointerEvent) {
     return
   }
 
-  const rect = hostRef.value?.getBoundingClientRect()
+  const rect = interactionRef.value?.getBoundingClientRect()
   if (!rect) { return }
   lookX.value = Math.max(-1, Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / 280))
   lookY.value = Math.max(-1, Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / 220))
@@ -158,6 +165,17 @@ onBeforeUnmount(() => {
   cursor: grab;
   contain: layout style;
   will-change: transform;
+}
+
+.desktop-pet-interaction {
+  position: absolute;
+  left: 17px;
+  top: 10px;
+  width: 156px;
+  height: 230px;
+  overflow: visible;
+  touch-action: none;
+  --boya-stage-y: 4%;
 }
 
 .desktop-pet-host.is-dragging {

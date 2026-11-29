@@ -60,17 +60,28 @@ describe("DesktopPetHost", () => {
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
     const host = wrapper.get("[data-desktop-pet-host]")
 
-    host.element.dispatchEvent(pointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 1000, clientY: 600 }))
+    wrapper.get("[data-desktop-pet-interaction]").element.dispatchEvent(pointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 1000, clientY: 600 }))
     window.dispatchEvent(pointerEvent("pointermove", { clientX: 1400, clientY: 900 }))
     window.dispatchEvent(pointerEvent("pointerup", {}))
     await nextTick()
 
-    expect(host.attributes("style")).toContain("translate3d(998px, 538px, 0)")
-    expect(JSON.parse(localStorage.getItem("syc.desktop-pet.position") || "null")).toEqual({ x: 998, y: 538 })
+    expect(host.attributes("style")).toContain("translate3d(994px, 534px, 0)")
+    expect(JSON.parse(localStorage.getItem("syc.desktop-pet.position") || "null")).toEqual({ x: 994, y: 534 })
 
     await wrapper.get('[role="img"]').trigger("click")
     await nextTick()
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it("does not open from the transparent area outside the pet interaction target", async () => {
+    const wrapper = mount(DesktopPetHost, { attachTo: document.body })
+    const host = wrapper.get("[data-desktop-pet-host]")
+
+    await host.trigger("click")
+    await nextTick()
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(wrapper.get("[data-desktop-pet-interaction]").classes()).toContain("desktop-pet-interaction")
   })
 
   it("accepts commands only from the configured Hermes iframe origin", async () => {

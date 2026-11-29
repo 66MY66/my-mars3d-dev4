@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-start;
   align-items: stretch;
-  padding: 68px 14px 14px;
+  padding: 16px;
   background: transparent;
   backdrop-filter: none;
   pointer-events: none;

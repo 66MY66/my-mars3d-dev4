@@ -108,7 +108,8 @@ const {
   removePersistedSession,
   restorePersistedSessions,
   addGeoJsonLayer,
-  addXyzLayer
+  addXyzLayer,
+  collectVisibleLayerIds
 } = await import("./map")
 
 function createMapFixture() {
@@ -138,6 +139,21 @@ describe("current-task/map", () => {
     vi.clearAllMocks()
     sessionStorage.clear()
     onUnmounted()
+  })
+
+  it("keeps visible system layer ancestors in the current-task snapshot", () => {
+    const layers = [
+      { id: "system-group", pid: "", show: false },
+      { id: "visible-child", pid: "system-group", show: true },
+      { id: "hidden-child", pid: "system-group", show: false },
+      { id: "eoapi_group_ds-1_1000", pid: "", show: true },
+      { id: "imported-child", pid: "eoapi_group_ds-1_1000", show: true }
+    ]
+
+    expect(Array.from(collectVisibleLayerIds(layers, new Set(["eoapi_group_ds-1_1000"]))).sort()).toEqual([
+      "system-group",
+      "visible-child"
+    ])
   })
 
   it("lists repository and my-repository sessions by group id prefix", () => {

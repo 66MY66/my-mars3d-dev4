@@ -157,8 +157,8 @@ function handlePointerEnd(event: PointerEvent) {
 .boya-pet-stage {
   position: absolute;
   left: 50%;
-  top: 52%;
-  width: 78%;
+  top: calc(53% + var(--boya-stage-y, 0%));
+  width: 100%;
   aspect-ratio: 1086 / 1448;
   transform: translate(-50%, -50%);
   transform-origin: 50% 82%;
