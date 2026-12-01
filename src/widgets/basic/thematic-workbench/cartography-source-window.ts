@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { remoteBounds, remoteProxyUrl, type RemoteItem, type RemoteLayerAsset, type RemoteRenderOptions } from "./remote-cartography-source"
 import { intersectBounds } from "./cartography-workflow"
 import type { RectInfo } from "./map"
@@ -102,7 +103,7 @@ export async function readCartographyWindow(item: RemoteItem, asset: RemoteLayer
     const statistics = numeric ? summarizeRawValues(values) : null; const legend = classification?.legend || []
     if (classification && !statistics?.missing && displayValues.includes(null)) { legend.push({ color: "#d9dee5", label: "NoData（边界缺测，非零值）" }) }
     const display = displayWindow(geometry, scope)
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ renderer: "original-window-v3-content-quantity", collection: item.collection, id: item.id, asset: asset.key, quantity: asset.quantity, href: item.assets[asset.key].href, properties: item.properties, crs: code, sourceBounds, sourceWidth: image.getWidth(), sourceHeight: image.getHeight(), noData, pointPixel, scope, options, window: geometry.window, raw: Array.from(raw as ArrayLike<number>) })))
+    const hash = await sha256Bytes(new TextEncoder().encode(JSON.stringify({ renderer: "original-window-v3-content-quantity", collection: item.collection, id: item.id, asset: asset.key, quantity: asset.quantity, href: item.assets[asset.key].href, properties: item.properties, crs: code, sourceBounds, sourceWidth: image.getWidth(), sourceHeight: image.getHeight(), noData, pointPixel, scope, options, window: geometry.window, raw: Array.from(raw as ArrayLike<number>) })))
     const base = { bounds: display.bounds, sourceBounds, crs: `EPSG:${code}`, sourceWindow: geometry.window, statistics, legend, breaks: classification?.breaks, fingerprint: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("") }
     if (options.statisticsOnly) { return { ...base, image: "", width: geometry.width, height: geometry.height } }
     if (numeric && !classification) { throw new Error("此资产不使用人口分级色带，请通过后台瓦片和对应影像表达加载") }

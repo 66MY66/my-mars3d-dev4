@@ -1,4 +1,7 @@
+export const TIPG_ROUTE = "/api/tipg"
+
 export const thematicServiceTargets = {
+  [TIPG_ROUTE]: "http://192.168.10.15:5953",
   "/api/thematic/stac": "http://192.168.10.15:5951",
   "/api/thematic/tiles": "http://192.168.10.15:5952",
   "/api/thematic/files": "http://192.168.10.15:9002",
@@ -15,6 +18,9 @@ export const thematicFlows = [
 ] as const
 export type ThematicFlowId = typeof thematicFlows[number]["id"]
 export const flowWorkspace = "/api/w/earth-data"
+export const linkageScript = "u/fyt/earth/cui_linkage_api"
+export const linkageRunPath = `${flowWorkspace}/jobs/run_wait_result/p/${linkageScript}`
+export const linkageDefinitionPath = `${flowWorkspace}/scripts/get/p/${linkageScript}`
 export function flowPath(id: ThematicFlowId) {
   if (!thematicFlows.some(flow => flow.id === id)) { throw new Error("未配置的后台流程") }
   return `u/fyt/earth/${id}`
@@ -39,6 +45,8 @@ export function allowThematicServiceRequest(method: string, url: URL, prefix: st
   if (prefix.endsWith("/flow")) {
     if (method === "POST" && pathname === "/api/auth/login") { return true }
     if (read && pathname === "/api/version") { return true }
+    if (read && pathname === linkageDefinitionPath) { return true }
+    if (method === "POST" && pathname === linkageRunPath) { return true }
     const definitions = thematicFlows.map(flow => `${flowWorkspace}/flows/get/${flowPath(flow.id)}`)
     if (read && definitions.includes(pathname)) { return true }
     if (method === "POST" && thematicFlows.some(flow => pathname === `${flowWorkspace}/jobs/run/f/${flowPath(flow.id)}`)) { return true }
@@ -46,9 +54,11 @@ export function allowThematicServiceRequest(method: string, url: URL, prefix: st
   }
   if (prefix.endsWith("/cog")) {
     if (read && pathname === "/healthz") { return true }
-    return read && pathname.startsWith("/cog/") && validThematicFile(url.searchParams.get("url") || "")
+    const source = url.searchParams.get("url") || ""
+    return read && pathname.startsWith("/cog/") && (validThematicFile(source) || source === "/data/dem/china/china_dem_full.vrt")
   }
-  if (prefix.endsWith("/files")) { return read && validThematicObjectPath(pathname) }
+  if (prefix.endsWith("/tipg")) { return read && /^\/collections(?:\/[^/]+(?:\/(?:items(?:\/[^/]+)?|queryables))?)?\/?$/.test(pathname) }
+  if (prefix.endsWith("/files")) { return (read || method === "OPTIONS") && validThematicObjectPath(pathname) }
   return read || (prefix.endsWith("/stac") && method === "POST" && pathname === "/search")
 }
 export function flowWrites(id: ThematicFlowId, args: Record<string, unknown>) {

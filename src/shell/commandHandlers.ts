@@ -28,7 +28,10 @@ const routeTargets: Record<string, NavigationTarget> = {
 
 const panelTargets: Record<string, string> = {
   layer: "manage-layers",
-  basemap: "manage-basemap"
+  basemap: "manage-basemap",
+  split: "split-screen-compare",
+  timeline: "eoapi-timeline-player",
+  dataset: "dataset-repository"
 }
 
 export function registerShellCommands(dependencies?: ShellCommandDependencies) {

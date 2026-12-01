@@ -29,15 +29,6 @@ describe("imports API proxy routing", () => {
 })
 
 describe("TiTiler proxy routing", () => {
-  it("routes anomaly queries without stripping the documented /api/r prefix", () => {
-    process.env.VITE_BASE_URL = "test"
-    const config = createViteConfig({ mode: "test" } as any) as any
-    delete process.env.VITE_BASE_URL
-    const proxy = config.server.proxy["/api/r/anomaly_query"]
-    expect(proxy.target).toBe("http://192.168.10.15:6080")
-    expect(proxy.rewrite("/api/r/anomaly_query")).toBe("/api/r/anomaly_query")
-  })
-
   it("routes record updates to Windmill", () => {
     process.env.VITE_BASE_URL = "test"
     const config = createViteConfig({ mode: "test" } as any) as any

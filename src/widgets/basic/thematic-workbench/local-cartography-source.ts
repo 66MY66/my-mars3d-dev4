@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { emptyDbtDocument, readDbtDocument, type DbtBounds, type DbtDocument } from "./dbt116-standard"
 import type { TemplateDocument } from "./template-renderer"
 import type { SourceReferenceGrid } from "./source-reference-grid"
@@ -23,7 +24,7 @@ export async function verifiedLocalBytes(source: LocalSource, signal?: AbortSign
   const response = await fetch(`${base}${source.url}`, { signal })
   if (!response.ok) { throw new Error("数据文件读取失败") }
   const bytes = await response.arrayBuffer()
-  const hash = await crypto.subtle.digest("SHA-256", bytes)
+  const hash = await sha256Bytes(bytes)
   const actual = Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2, "0")).join("")
   signal?.throwIfAborted()
   if (actual !== source.sha256) { throw new Error("数据文件指纹与目录不一致，请重新生成目录") }

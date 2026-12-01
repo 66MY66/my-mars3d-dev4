@@ -10,14 +10,14 @@ import { eventParametersAsset } from "./backend-event-parameters"
 import { assessmentContracts, isAssessmentKind } from "./assessment-products"
 import { productDefinition } from "./product-definitions"
 
-export type SourceAdapter = "assessment-product" | "business-vector" | "population" | "economy" | "imagery" | "rate" | "lst" | "event-parameters" | "hazard-reference" | "fault-reference" | "thermal-background" | "insar-background" | "thermal-anomaly" | "result-layer" | SupplementalAdapter
+export type SourceAdapter = "dem" | "capacity" | "building" | "geohazard" | "target-0" | "target-1" | "target-2" | "target-3" | "target-4" | "assessment-product" | "business-vector" | "population" | "economy" | "imagery" | "rate" | "lst" | "event-parameters" | "hazard-reference" | "fault-reference" | "thermal-background" | "insar-background" | "thermal-anomaly" | "result-layer" | SupplementalAdapter
 export type WorkflowRequirement = { key: string; label: string; role: string; group: "required" | "topic" | "optional"; adapter?: SourceAdapter; note: string }
 export type WorkflowStatus = "pending" | "loading" | "empty" | "failed" | "unverified"
 const requirement = (key: string, label: string, role: string, group: WorkflowRequirement["group"], note: string, adapter?: SourceAdapter): WorkflowRequirement => ({ key, label, role, group, note, adapter })
 const population = requirement("population", "人口分布", "population", "topic", "数值栅格或统计单元人口；单位、年份及总量／密度口径须核验", "population")
 const economy = requirement("economy", "经济分布", "economy", "topic", "GDP 等经济指标；不是资产价值或经济损失", "economy")
 const imagery = requirement("imagery", "遥感影像", "imagery", "topic", "需要采集时间、空间分辨率及地理定位；影像不是损毁评估成果", "imagery")
-const targets = ["医院", "学校", "水库", "桥梁", "危险源"].map((name, i) => requirement(`target-${i}`, `${name}分布`, "target", "topic", "真实几何、名称、类别、稳定标识和数据日期"))
+const targets = ["医院", "学校", "水库", "桥梁", "危险源"].map((name, i) => requirement(`target-${i}`, `${name}分布`, "target", "topic", "真实几何、名称、类别、稳定标识和数据日期", `target-${i}` as SourceAdapter))
 const intensity = requirement("intensity", "烈度评估分区", "intensity", "required", "按后台实际几何加载；评估方法、来源单位、版本和适用用途在审核中核对", "assessment-intensity")
 const event = requirement("event", "地震事件参数", "event", "required", "后台条目提供的随包震情参数；缺正式事件号、审核与主震级类型时不补造", "event-parameters")
 const lst = requirement("lst", "Landsat 地表温度", "imagery", "topic", "后台原值网格与真实位置；单位未确认，无多期基线，不认定热异常", "lst")
@@ -30,15 +30,15 @@ const bases = [
   requirement("water-area", "水面", "water", "optional", "I48/H48 真实水系面", "water-area"),
   requirement("transport", "公路", "transport", "required", "公路名称、编号与等级，不代表通行或损毁状态", "road-line"),
   requirement("rail", "铁路", "transport", "optional", "真实铁路线路，源资料未提供受损或运行状态", "rail-line"),
-  requirement("dem", "地形", "dem", "required", "地理定位明确的 DEM 或地形产品")
+  requirement("dem", "地形", "dem", "required", "已有全国 DEM 的真实高程瓦片与裁剪图像", "dem")
 ]
 const standardTopics: Record<string, WorkflowRequirement[]> = {
   T30101000: [requirement("distance", "城市或交通设施距离", "distance", "optional", "由已叠加的真实震中与居民地或交通几何计算，不是必须另行交付的后台文件")],
-  T30102000: [population, economy, requirement("building", "房屋建筑分布", "building", "topic", "建筑物真实轮廓、分类及来源")],
+  T30102000: [population, economy, requirement("building", "房屋建筑分布", "building", "topic", "建筑物真实轮廓、分类及来源", "building")],
   T30103000: targets,
   T30201000: [requirement("fault", "活动断层线", "fault", "required", "全国汇编活动断层线，不是九寨沟专项调查", "active-faults"), requirement("fault-reference", "断裂带范围参考", "fault", "optional", "仅参考，不计为活动断层线", "fault-reference")],
-  T30202000: [requirement("capacity", "防震减灾能力成果", "capacity", "topic", "能力评估、避难场所、物资等正式业务成果")],
-  T30203000: [imagery, population, ...targets, requirement("building", "建筑损毁成果", "building", "topic", "已评估损毁类别及真实建筑轮廓"), requirement("geohazard", "已核查次生灾害", "geohazard", "topic", "灾害类别、核查状态与评估等级"), requirement("hazard-reference", "待核查隐患参考", "geohazard", "optional", "仅参考，不计为已确认灾害", "hazard-reference")]
+  T30202000: [requirement("capacity", "防震减灾能力成果与应急资源", "capacity", "topic", "能力评估、避难场所、队伍、物资及实际状态", "capacity")],
+  T30203000: [imagery, population, ...targets, requirement("building", "建筑损毁成果", "building", "topic", "已评估损毁类别及真实建筑轮廓", "building"), requirement("geohazard", "已核查次生灾害", "geohazard", "topic", "灾害类别、核查状态与评估等级", "geohazard"), requirement("hazard-reference", "待核查隐患参考", "geohazard", "optional", "仅参考，不计为已确认灾害", "hazard-reference")]
 }
 
 export function workflowRequirements(id: string): WorkflowRequirement[] {
@@ -64,13 +64,15 @@ export function workflowRequirements(id: string): WorkflowRequirement[] {
 export function workflowRequiresCore(id: string) { return !standardTopics[id] && workflowRequirements(id).some(entry => entry.group === "required") }
 export function workflowName(id: string) { return productDefinition(id)?.name || dbtTemplates.find(t => t.id === id)?.name || TEMPLATE_CONTRACTS[id]?.name || "专题制图" }
 export function workflowCollection(adapter: SourceAdapter) {
-  if (["business-vector", "assessment-product"].includes(adapter)) { return "*" }
-  return ({ population: "spatial-thematic", economy: "spatial-thematic", imagery: "fy3-mersi-l1", rate: "insar-deformation", "hazard-reference": "geohazard-spot", "fault-reference": "spatial-thematic", "thermal-background": "thermal-background", "insar-background": "thermal-background", "thermal-anomaly": "thermal-anomaly", "result-layer": "thematic-map" } as Partial<Record<SourceAdapter, string>>)[adapter] || "spatial-thematic"
+  if (adapter === "dem") { return "terrain" }
+  return "*"
 }
 export function workflowAssets(item: RemoteItem, adapter: SourceAdapter, bounds?: RectInfo | null) {
   if (adapter === "event-parameters") { return eventParametersAsset(item) }
   const assets = remoteLayerAssets(item)
+  if ([adapter, adapter.replace(/-reference$/, "")].includes(item.properties["cartography:role"])) { return assets }
   if (["business-vector", "assessment-product"].includes(adapter)) { return assets.filter(asset => asset.kind === "vector") }
+  if (adapter === "assessment-intensity" && (item.properties["cartography:role"] === "intensity" || /intensity|烈度/i.test(`${item.id} ${item.properties.title || ""}`))) { return assets.filter(asset => asset.kind === "vector") }
   return ["assessment-intensity", "active-faults", "admin-area", "border-line", "settlement-name", "settlement-area", "water-line", "water-area", "road-line", "rail-line"].includes(adapter) ? assets.filter(asset => matchesSupplementalAsset(item, asset.key, adapter, bounds)) : assets
 }
 export function productionItem(item: RemoteItem) {
@@ -78,11 +80,11 @@ export function productionItem(item: RemoteItem) {
   return item.type === "Feature" && !!item.id && !!item.collection && !!item.assets && !!item.properties
 }
 export function matchesWorkflowItem(item: RemoteItem, adapter: SourceAdapter) {
-  if (!productionItem(item) || (!["business-vector", "assessment-product"].includes(adapter) && item.collection !== workflowCollection(adapter))) { return false }
+  if (!productionItem(item) || (workflowCollection(adapter) !== "*" && item.collection !== workflowCollection(adapter))) { return false }
   const declared = item.properties["cartography:role"]
   if (adapter === "population") { return declared === "population" || /^SP-(china|luding)-pop2020$/.test(item.id) }
   if (adapter === "economy") { return declared === "economy" || /^SP-(china|luding)-gdp2020$/.test(item.id) }
-  if (adapter === "lst") { return item.id === "SP-landsat-lst-20260216" }
+  if (adapter === "lst") { return ["lst", "temperature", "land_surface_temperature"].includes(declared) || item.id === "SP-landsat-lst-20260216" }
   if (adapter === "fault-reference") { return item.id === "SP-fault_zones_shp" }
   if (["thermal-background", "insar-background", "thermal-anomaly"].includes(adapter)) { return backendResultKind(item) === adapter }
   if (adapter === "result-layer") { return backendResultKind(item) === "insar-background" && /geojson|geo\+json/.test(item.assets.data?.type || "") }

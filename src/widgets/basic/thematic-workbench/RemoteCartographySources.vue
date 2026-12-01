@@ -29,7 +29,7 @@
           <template v-if="current">
             <p class="loaded" role="status">已加入地图 · {{ current.asset.title }} · 数据参考，非正式成果{{ vector ? ` · ${vector.features.length} 个要素` : '' }}</p>
             <div v-if="current.asset.numeric" class="legend" aria-label="在线数值色带"><span>{{ current.options.minimum }}</span><i :style="{ background: referenceGradient }"></i><span>{{ current.options.maximum }}</span></div>
-            <template v-if="current.asset.numeric">
+            <template v-if="pointQueryAsset(current.item, current.asset)">
               <label class="check"><input v-model="picking" type="checkbox" />地图点查原始数值</label>
               <div class="two-columns"><label>经度<input v-model.number="longitude" type="number" step="any" aria-label="在线点查经度" /></label><label>纬度<input v-model.number="latitude" type="number" step="any" aria-label="在线点查纬度" /></label></div>
               <button type="button" :disabled="pointBusy" @click="queryPoint"><mars-icon icon="search" :width="16" />{{ pointBusy ? '正在点查' : '读取点位数值' }}</button>
@@ -49,7 +49,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import * as mapWork from "./map"
 import type { TemplateDocument } from "./template-renderer"
 import { backendRenderPlan } from "./cartography-backend-render"
-import { remoteCollections, listRemoteCollections, searchRemoteItems, refreshRemoteItem, remoteLayerAssets, remoteItemTitle, remoteItemNotice, remoteItemBlock, remoteItemTime, remoteCatalogUnit, remoteBounds, remoteRaster, remoteVector, remotePoint, type RemoteItem, type RemoteLayerAsset, type RemotePoint, type RemoteRenderOptions } from "./remote-cartography-source"
+import { remoteCollections, listRemoteCollections, searchRemoteItems, refreshRemoteItem, remoteLayerAssets, remoteItemTitle, remoteItemNotice, remoteItemBlock, remoteItemTime, remoteCatalogUnit, remoteBounds, remoteRaster, remoteVector, pointQueryAsset, remotePoint, type RemoteItem, type RemoteLayerAsset, type RemotePoint, type RemoteRenderOptions } from "./remote-cartography-source"
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 const collection = ref<string>("spatial-thematic")
@@ -141,11 +141,13 @@ async function load() {
 }
 async function queryPoint() {
   const snapshot = current.value
-  if (!snapshot || !props.active || !snapshot.asset.numeric || disposed) { return }
+  if (!snapshot || !props.active || disposed) { return }
+  const asset = pointQueryAsset(snapshot.item, snapshot.asset)
+  if (!asset) { return }
   pointRequest?.abort(); const request = new AbortController(); pointRequest = request
   pointResult.value = null; pointError.value = ""; pointBusy.value = true
   try {
-    const result = await remotePoint(snapshot.item, snapshot.asset, snapshot.options.band, longitude.value, latitude.value, request.signal)
+    const result = await remotePoint(snapshot.item, asset, asset.key === snapshot.asset.key ? snapshot.options.band : 1, longitude.value, latitude.value, request.signal)
     if (!request.signal.aborted && !disposed && props.active && current.value === snapshot) { pointResult.value = result }
   } catch (error) { if (!request.signal.aborted && !disposed) { pointError.value = error instanceof Error ? error.message : "数值点查失败" } } finally { if (pointRequest === request) { pointBusy.value = false } }
 }

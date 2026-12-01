@@ -868,9 +868,10 @@ watch(() => [props.open, props.scopeKey], async () => {
   if (viewport.value) { resizeObserver.observe(viewport.value) }
 }, { immediate: true })
 watch(items, () => { emit("chart-layouts", items.value.filter(item => item.kind === "chart").map(item => ({ ...item }))); schedulePaint(); status.value = "正在保存"; window.clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 350) }, { deep: true })
-// 非 standard 场景下 charts 变化经 items 同一 deep watcher 汇合（原第二个 items watcher 合并进来）
-watch(items, () => {
+watch(() => props.charts, () => {
   if (!props.standardScene) { syncCharts() }
+}, { deep: true })
+watch(items, () => {
   if (!historyReady || restoringHistory || stopDrag) { return }
   window.clearTimeout(historyTimer)
   const editing = document.activeElement?.closest(".map-composer input, .map-composer textarea")

@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { eoapiGet, eoapiPost } from "../dataset-repository/services/eoapi-client"
 import { eoApiConfig } from "../dataset-repository/services/eoapi-config"
 
@@ -16,7 +17,7 @@ export function repositoryDownloadUrl(value: string): string {
   return `${base}${path}${url.search}`
 }
 async function digest(bytes: ArrayBuffer) {
-  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("")
+  return Array.from(new Uint8Array(await sha256Bytes(bytes)), b => b.toString(16).padStart(2, "0")).join("")
 }
 async function bytes(file: File): Promise<ArrayBuffer> {
   if (file.arrayBuffer) { return file.arrayBuffer() }

@@ -2,12 +2,18 @@ import { mount } from "@vue/test-utils"
 import { nextTick } from "vue"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+const { restoreLayerZIndex, removePersistedSession } = vi.hoisted(() => ({
+  restoreLayerZIndex: vi.fn(),
+  removePersistedSession: vi.fn()
+}))
+
 const activate = vi.fn()
 const disable = vi.fn()
 const updateWidget = vi.fn()
 const currentWidgetOnUpdate = vi.fn()
 let widgetUpdateHandler: null | (() => void) = null
 const messageSpy = vi.fn()
+const resetLayoutToDefault = vi.fn()
 
 const layerFixture: any = {
   id: "layer-1",
@@ -182,7 +188,7 @@ vi.mock("../dataset-repository/services/dataset-sync", () => ({
 }))
 
 vi.mock("../current-task/map", () => ({
-  removePersistedSession: vi.fn()
+  removePersistedSession
 }))
 
 vi.mock("./map", () => ({
@@ -196,7 +202,7 @@ vi.mock("./map", () => ({
   exchangeLayer: vi.fn(),
   syncLayerZIndexByIds,
   snapshotLayerZIndex: vi.fn(() => ({ "layer-1": 1, "vector-1": 2 })),
-  restoreLayerZIndex: vi.fn(),
+  restoreLayerZIndex,
   removeLayerById,
   setLayerName: vi.fn(() => true),
   setLayerPid: vi.fn(() => true),
@@ -209,7 +215,10 @@ const stubs = {
   "mars-dialog": {
     props: ["visible"],
     emits: ["update:visible"],
-    template: "<div class='mars-dialog'><slot /><slot name='footer' /></div>"
+    setup(_props, { expose }) {
+      expose({ resetLayoutToDefault })
+    },
+    template: "<div class='mars-dialog'><slot name='headerRight' /><slot /><slot name='footer' /></div>"
   },
   "mars-dropdown-menu": {
     template: "<div class='mars-dropdown-menu'><slot /><slot name='overlay' /></div>"
@@ -864,9 +873,7 @@ describe("manage-layers/index.vue", () => {
     vm.deleteTargetTitle = "灾后真彩影像"
     vm.deleteDialogOpen = true
     getAllLayers.mockImplementation(() => [vectorLayerFixture])
-    // The delete event rebuilds the tree on the next tick as well; keep the
-    // mock consistent with the removed layer for every rebuild.
-    getLayrsTree.mockReturnValue({ tree: [] })
+    getLayrsTree.mockReturnValueOnce({ tree: [] })
 
     vm.confirmDelete()
     await flushUi()
@@ -879,6 +886,71 @@ describe("manage-layers/index.vue", () => {
     expect(JSON.parse(localStorage.getItem("mars3d_layer_opacity_values") || "{}")).toEqual({})
     expect(JSON.parse(localStorage.getItem("mars3d_layer_raster_style_values_v1") || "{}")).toEqual({})
     expect(dispatchSpy).toHaveBeenCalled()
+  })
+
+  it("reorders siblings from the context menu and stores the same order used by dragging", async () => {
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const vm: any = wrapper.vm
+    vm.fullTree = [{
+      id: "__catalog_satellite",
+      key: "__catalog_satellite",
+      children: [
+        { id: "layer-a", key: "layer-a", title: "A", _index: 0, hasZIndex: true },
+        { id: "layer-b", key: "layer-b", title: "B", _index: 1, hasZIndex: true },
+        { id: "layer-c", key: "layer-c", title: "C", _index: 2, hasZIndex: true }
+      ]
+    }]
+    syncLayerZIndexByIds.mockClear()
+
+    vm.onContextMenuClick({ id: "layer-c", key: "layer-c", hasZIndex: true }, "1")
+
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_satellite: ["layer-c", "layer-a", "layer-b"]
+    })
+    expect(syncLayerZIndexByIds).toHaveBeenCalledWith(["layer-c", "layer-a", "layer-b"])
+
+    vm.fullTree = [{
+      id: "__catalog_satellite",
+      key: "__catalog_satellite",
+      children: [
+        { id: "layer-c", key: "layer-c", title: "C", _index: 0, hasZIndex: true },
+        { id: "layer-a", key: "layer-a", title: "A", _index: 1, hasZIndex: true },
+        { id: "layer-b", key: "layer-b", title: "B", _index: 2, hasZIndex: true }
+      ]
+    }]
+    vm.onContextMenuClick({ id: "layer-a", key: "layer-a", hasZIndex: true }, "3")
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_satellite: ["layer-c", "layer-b", "layer-a"]
+    })
+
+    vm.fullTree = [{
+      id: "__catalog_satellite",
+      key: "__catalog_satellite",
+      children: [
+        { id: "layer-c", key: "layer-c", title: "C", _index: 0, hasZIndex: true },
+        { id: "layer-b", key: "layer-b", title: "B", _index: 1, hasZIndex: true },
+        { id: "layer-a", key: "layer-a", title: "A", _index: 2, hasZIndex: true }
+      ]
+    }]
+    vm.onContextMenuClick({ id: "layer-b", key: "layer-b", hasZIndex: true }, "4")
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_satellite: ["layer-c", "layer-a", "layer-b"]
+    })
+
+    vm.fullTree = [{
+      id: "__catalog_satellite",
+      key: "__catalog_satellite",
+      children: [
+        { id: "layer-c", key: "layer-c", title: "C", _index: 0, hasZIndex: true },
+        { id: "layer-a", key: "layer-a", title: "A", _index: 1, hasZIndex: true },
+        { id: "layer-b", key: "layer-b", title: "B", _index: 2, hasZIndex: true }
+      ]
+    }]
+    vm.onContextMenuClick({ id: "layer-b", key: "layer-b", hasZIndex: true }, "2")
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_satellite: ["layer-c", "layer-b", "layer-a"]
+    })
   })
 
   it("preserves all-hidden layer state across widget page updates", async () => {
@@ -901,5 +973,129 @@ describe("manage-layers/index.vue", () => {
     expect(vm.checkedKeys).toEqual([])
     expect(layerFixture.show).toBe(false)
     expect(vm.expandedKeys.length).toBeGreaterThan(0)
+  })
+
+  it("refreshes the list from layers already on the map and restores order and dialog size", async () => {
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const vm: any = wrapper.vm
+    localStorage.setItem("mars3d_layer_sibling_order_v1", JSON.stringify({
+      __catalog_other: ["zzz", "layer-1"]
+    }))
+    localStorage.setItem("mars_dialog_persist_v1_manage-layer_pannel", JSON.stringify({
+      left: 40,
+      top: 20,
+      width: 480,
+      height: 640
+    }))
+    vm.keyword = "不会匹配"
+    const importedLayer = {
+      id: "eoapi-leaf",
+      name: "导入影像",
+      type: "xyz",
+      hasOpacity: true,
+      hasZIndex: true,
+      show: true,
+      options: { type: "xyz" }
+    }
+    const importedGroup = {
+      id: "eoapi_group_ds_1",
+      name: "导入: 新数据集",
+      type: "group",
+      show: true,
+      options: { type: "group" }
+    }
+    getLayerById.mockImplementation((id: string) => {
+      if (String(id) === "eoapi-leaf") {
+        return importedLayer
+      }
+      if (String(id) === "eoapi_group_ds_1") {
+        return importedGroup
+      }
+      if (String(id) === "layer-1") {
+        return layerFixture
+      }
+      return null
+    })
+    getLayrsTree.mockImplementation((params?: any) => {
+      const leaf = { id: "eoapi-leaf", name: importedLayer.name, show: true }
+      const group = { id: "eoapi_group_ds_1", name: importedGroup.name, group: true, open: true, children: [leaf] }
+      const base = { id: "layer-1", name: "灾后真彩影像", show: true, group: false, children: [] }
+      params?.forEach?.(leaf, importedLayer)
+      params?.forEach?.(group, importedGroup)
+      params?.forEach?.(base, layerFixture)
+      return { tree: [group, base] }
+    })
+    restoreLayerZIndex.mockClear()
+    syncLayerZIndexByIds.mockClear()
+    resetLayoutToDefault.mockClear()
+    messageSpy.mockClear()
+
+    vm.handleRefreshTree()
+    await flushUi()
+
+    const titles: string[] = []
+    const walk = (nodes: any[]) => {
+      nodes.forEach((node) => {
+        titles.push(String(node.title || ""))
+        if (Array.isArray(node.children)) {
+          walk(node.children)
+        }
+      })
+    }
+    walk(vm.fullTree)
+
+    expect(vm.keyword).toBe("")
+    expect(titles).toContain("导入图层")
+    expect(titles).toContain("导入: 新数据集")
+    expect(titles).toContain("导入影像")
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_other: ["layer-1"]
+    })
+    expect(restoreLayerZIndex).not.toHaveBeenCalled()
+    expect(syncLayerZIndexByIds).toHaveBeenCalledWith(["layer-1"])
+    expect(resetLayoutToDefault).toHaveBeenCalled()
+    expect(removePersistedSession).not.toHaveBeenCalled()
+    expect(messageSpy).toHaveBeenCalledWith("已按当前地图图层刷新列表，并恢复默认顺序和弹窗尺寸")
+  })
+
+  it("restores the catalog row order captured when the dialog opened", async () => {
+    const layers: Record<string, any> = {
+      "layer-a": { id: "layer-a", name: "甲图层", hasZIndex: true, hasOpacity: true, show: true, options: { type: "xyz" } },
+      "layer-b": { id: "layer-b", name: "乙图层", hasZIndex: true, hasOpacity: true, show: true, options: { type: "xyz" } },
+      "layer-c": { id: "layer-c", name: "丙图层", hasZIndex: true, hasOpacity: true, show: true, options: { type: "xyz" } }
+    }
+    getLayerById.mockImplementation((id: string) => layers[String(id)] || null)
+    getLayrsTree.mockImplementation((params?: any) => {
+      const nodes = ["layer-a", "layer-b", "layer-c"].map((id) => ({
+        id,
+        name: layers[id].name,
+        show: true,
+        group: false,
+        children: []
+      }))
+      nodes.forEach((node) => params?.forEach?.(node, layers[node.id]))
+      return { tree: nodes }
+    })
+
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const vm: any = wrapper.vm
+    const childIds = () => {
+      const catalog = vm.fullTree.find((node: any) => node.key === "__catalog_other")
+      return (catalog?.children || []).map((node: any) => node.key)
+    }
+    expect(childIds()).toEqual(["layer-a", "layer-b", "layer-c"])
+
+    vm.onContextMenuClick({ id: "layer-c", key: "layer-c", hasZIndex: true }, "1")
+    await flushUi()
+    expect(childIds()).toEqual(["layer-c", "layer-a", "layer-b"])
+
+    syncLayerZIndexByIds.mockClear()
+    vm.handleRefreshTree()
+    await flushUi()
+
+    expect(childIds()).toEqual(["layer-a", "layer-b", "layer-c"])
+    expect(syncLayerZIndexByIds).toHaveBeenCalledWith(["layer-a", "layer-b", "layer-c"])
   })
 })

@@ -14,7 +14,13 @@ const scope = { west: 101, south: 29, east: 103, north: 31 }
 const pop = { type: "Feature", id: "SP-luding-pop2020", collection: "spatial-thematic", bbox: [100, 28, 104, 32], properties: { title: "泸定人口", updated: "r1", "grid:year": 2020, "proj:epsg": 4326 }, assets: { data: { href: "http://192.168.10.15:9002/rs-products/pop.tif", type: "image/tiff", title: "人口数值" } } }
 const response = (value: unknown) => new Response(JSON.stringify(value))
 let wrapper: VueWrapper | undefined; let fetcher: ReturnType<typeof vi.fn>
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); fetcher = vi.fn(async (url: string) => response(url.endsWith("/search") ? { type: "FeatureCollection", features: [pop, { ...pop, id: "SP-luding-intensity" }] } : pop)); vi.stubGlobal("fetch", fetcher) })
+const mockFetchResponse = (url: string) => {
+  if (url.includes("/cog/info?")) { return { bounds: [73, 18, 136, 55], count: 1, width: 1000, height: 1000, band_descriptions: [["b1", ""]] } }
+  if (url.includes("/tipg/")) { return { type: "FeatureCollection", features: [], numberMatched: 0 } }
+  if (url.endsWith("/search")) { return { type: "FeatureCollection", features: [pop, { ...pop, id: "SP-luding-intensity" }] } }
+  return pop
+}
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); fetcher = vi.fn(async (url: string) => response(mockFetchResponse(url))); vi.stubGlobal("fetch", fetcher) })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.unstubAllGlobals() })
 function open(bounds: typeof scope | null = scope, topic = "T30102000") { wrapper = mount(CartographyDataWorkflow, { props: { bounds, topic, active: true }, global: { stubs: { "mars-icon": true } } }); return wrapper }
 async function query(current: VueWrapper) { await flushPromises(); await current.findAll("button").find(b => b.text().includes("刷新可用图层"))!.trigger("click"); await flushPromises() }
@@ -365,7 +371,7 @@ describe("scope-first production data workflow", () => {
     expect(wrapper.text()).not.toContain("已恢复配置")
     expect(wrapper.emitted("change")!.at(-1)![0]).toEqual([])
     expect(mapWork.showWorkflowLayer).not.toHaveBeenCalled()
-    expect(fetcher.mock.calls.every(call => String(call[0]).startsWith("/api/thematic/"))).toBe(true)
+    expect(fetcher.mock.calls.every(call => [/^\/api\/thematic\//, /^\/api\/tipg\/collections/].some(prefix => prefix.test(String(call[0]))))).toBe(true)
   })
   it("queries automatically and keeps technical evidence collapsed until requested", async () => {
     const current = open(); await flushPromises()

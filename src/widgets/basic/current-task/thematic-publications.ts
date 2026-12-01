@@ -1,3 +1,4 @@
+import { sha256Bytes } from "../thematic-workbench/cartography-crypto"
 import { createStore, get, set, keys } from "idb-keyval"
 import JSZip from "jszip"
 import type { PublicationManifest, ThematicPublicationHost } from "../thematic-workbench/publication-host"
@@ -21,7 +22,7 @@ export type PublicationContext = { datasetId?: string; name?: string }
 const inFlight = new Map<string, Promise<TaskPublication>>()
 
 async function digest(blob: Blob) {
-  const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())
+  const hash = await sha256Bytes(await blob.arrayBuffer())
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")
 }
 

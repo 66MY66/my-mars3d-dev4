@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import type { EChartsOption } from "echarts"
 import { readTemplateDocument, TEMPLATE_CONTRACTS, type TemplateDocument, type TemplateOptions, type TemplateScene } from "./template-renderer"
 import type { GeoBounds } from "./earthquake-analysis"
@@ -98,7 +99,7 @@ export function templateSourceIssue(document: TemplateDocument, kind: string, ex
 
 export async function businessResult(document: TemplateDocument, scene: TemplateScene, bounds: GeoBounds, options: TemplateOptions): Promise<BusinessMapResult> {
   const snapshot = JSON.parse(JSON.stringify({ document, scene, bounds, options }))
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(snapshot)))
+  const hash = await sha256Bytes(new TextEncoder().encode(JSON.stringify(snapshot)))
   return { ...snapshot, fingerprint: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("") }
 }
 

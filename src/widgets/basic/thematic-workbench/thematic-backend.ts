@@ -1,14 +1,15 @@
-import { thematicFlows, flowPath, flowWorkspace, flowWrites, validThematicFile, type ThematicFlowId } from "./thematic-services"
+import { thematicFlows, flowPath, flowWorkspace, linkageDefinitionPath, linkageRunPath, flowWrites, validThematicFile, type ThematicFlowId } from "./thematic-services"
 import { remoteProxyUrl, searchStacPage, type RemoteItem } from "./remote-cartography-source"
+import { readThematicJson } from "./thematic-data-catalog"
 import type { FlowSchema } from "./flow-parameters"
 import type { RectInfo } from "./map"
 
 const flowRoute = "/api/thematic/flow"
 export type FlowDefinition = { path: string; summary: string; schema?: FlowSchema }
-async function read(url: string, init: RequestInit = {}, signal?: AbortSignal) {
+async function read(url: string, init: RequestInit = {}, signal?: AbortSignal, timeout = 20000) {
   const controller = new AbortController(); const abort = () => controller.abort()
   signal?.throwIfAborted(); signal?.addEventListener("abort", abort, { once: true })
-  const timer = setTimeout(abort, 20000)
+  const timer = setTimeout(abort, timeout)
   try {
     const response = await fetch(url, { ...init, credentials: "omit", cache: "no-store", signal: controller.signal })
     if (!response.ok) { throw new Error(response.status === 401 || response.status === 403 ? "后台未授权或权限不足，请重新授权" : `后台请求失败（HTTP ${response.status}）`) }
@@ -21,6 +22,20 @@ async function read(url: string, init: RequestInit = {}, signal?: AbortSignal) {
 function authorization(token: string) {
   if (!token.trim() || /[\r\n]/.test(token)) { throw new Error("请先提供有效的 Windmill 授权") }
   return { Authorization: `Bearer ${token.trim()}` }
+}
+export async function getLinkageSchema(token: string, signal?: AbortSignal): Promise<FlowSchema> {
+  const definition = JSON.parse(await read(flowRoute + linkageDefinitionPath, { headers: authorization(token) }, signal))
+  if (!definition.schema?.properties) { throw new Error("脚本定义缺少参数说明") }
+  return definition.schema
+}
+export async function runLinkage(token: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  const headers = { ...authorization(token), "Content-Type": "application/json" }
+  const text = await read(flowRoute + linkageRunPath, { method: "POST", headers, body: JSON.stringify(args) }, signal, 120000)
+  const result = JSON.parse(text)
+  if (result?.error || result?.success === false || Number(result?.status_code) >= 400) {
+    throw new Error(String(result.message || result.detail || result.error?.message || result.error || "制图服务返回业务错误"))
+  }
+  return result
 }
 export async function loginThematicFlow(email: string, password: string, signal?: AbortSignal) {
   if (!email.trim() || !password) { throw new Error("请填写 Windmill 账号和密码") }
@@ -82,18 +97,21 @@ export async function queryBackendResults(collection: string, signal?: AbortSign
   if (items.some(item => item.collection !== collection)) { throw new Error("成果目录身份不匹配") }
   return result
 }
-export function backendAssetUrl(item: RemoteItem, key: string) {
+function backendAssetSource(item: RemoteItem, key: string) {
   const href = item.assets[key]?.href
   if (!href || !validThematicFile(href)) { throw new Error("资产不属于已配置的后台文件服务") }
   return href
 }
+export function backendAssetUrl(item: RemoteItem, key: string) {
+  return new URL(remoteProxyUrl("files", backendAssetSource(item, key)), window.location.origin).href
+}
 export async function readBackendResult(item: RemoteItem, key: string, signal?: AbortSignal) {
   const href = backendAssetUrl(item, key)
   if (!/\.(json|geojson)$/i.test(new URL(href).pathname)) { throw new Error("仅在界面读取 JSON/GeoJSON；HTML 和文档使用独立链接") }
-  return JSON.parse(await read(remoteProxyUrl("files", href), {}, signal))
+  return readThematicJson(href, signal)
 }
 export async function checkCogAsset(item: RemoteItem, key: string, signal?: AbortSignal) {
-  const href = backendAssetUrl(item, key)
+  const href = backendAssetSource(item, key)
   if (!/\.tiff?$/i.test(new URL(href).pathname)) { throw new Error("COG 服务需要实际 GeoTIFF，不接受目录页或报告") }
   const params = new URLSearchParams({ url: href })
   const result = JSON.parse(await read(`/api/thematic/cog/cog/WebMercatorQuad/tilejson.json?${params}`, {}, signal))

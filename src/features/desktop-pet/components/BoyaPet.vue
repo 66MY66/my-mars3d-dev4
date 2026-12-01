@@ -150,21 +150,20 @@ function handlePointerEnd(event: PointerEvent) {
   width: 100%;
   height: 100%;
   min-height: 220px;
-  cursor: pointer;
+  pointer-events: none;
   user-select: none;
 }
 
 .boya-pet-stage {
   position: absolute;
   left: 50%;
-  top: calc(53% + var(--boya-stage-y, 0%));
-  width: 100%;
+  top: 52%;
+  width: 78%;
   aspect-ratio: 1086 / 1448;
   transform: translate(-50%, -50%);
   transform-origin: 50% 82%;
   animation: boya-breathe 5.4s ease-in-out infinite;
-  pointer-events: auto;
-  cursor: grab;
+  pointer-events: none;
   touch-action: none;
   will-change: transform;
 }

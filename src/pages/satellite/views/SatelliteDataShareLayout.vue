@@ -279,7 +279,8 @@ export default {
         pageSize: 10,
         total: 0,
         showSizeChanger: true,
-        showTotal: (total) => `共 ${total} 条数据`
+        showQuickJumper: true,
+        pageSizeOptions: ["10", "20", "50", "100"]
       },
 
       // 我的共享

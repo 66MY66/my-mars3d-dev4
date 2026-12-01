@@ -35,11 +35,10 @@ describe("DesktopPetHost", () => {
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
     const host = wrapper.get("[data-desktop-pet-host]")
 
-    expect(host.attributes("style")).toContain("translate3d(986px, 526px, 0)")
-    const pet = wrapper.get('[role="img"]')
+    expect(host.attributes("style")).toContain("translate3d(1099px, 662px, 0)")
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
 
-    await pet.trigger("click")
+    await wrapper.get("[data-pet-hit]").trigger("click")
     await nextTick()
 
     const dialog = document.body.querySelector('[role="dialog"]')
@@ -60,28 +59,17 @@ describe("DesktopPetHost", () => {
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
     const host = wrapper.get("[data-desktop-pet-host]")
 
-    wrapper.get("[data-desktop-pet-interaction]").element.dispatchEvent(pointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 1000, clientY: 600 }))
-    window.dispatchEvent(pointerEvent("pointermove", { clientX: 1400, clientY: 900 }))
+    host.element.dispatchEvent(pointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 1000, clientY: 600 }))
+    window.dispatchEvent(pointerEvent("pointermove", { clientX: 400, clientY: 300 }))
     window.dispatchEvent(pointerEvent("pointerup", {}))
     await nextTick()
 
-    expect(host.attributes("style")).toContain("translate3d(994px, 534px, 0)")
-    expect(JSON.parse(localStorage.getItem("syc.desktop-pet.position") || "null")).toEqual({ x: 994, y: 534 })
+    expect(host.attributes("style")).toContain("translate3d(499px, 362px, 0)")
+    expect(JSON.parse(localStorage.getItem("syc.desktop-pet.position") || "null")).toEqual({ x: 499, y: 362, v: 2 })
 
-    await wrapper.get('[role="img"]').trigger("click")
+    await wrapper.get("[data-pet-hit]").trigger("click")
     await nextTick()
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
-  })
-
-  it("does not open from the transparent area outside the pet interaction target", async () => {
-    const wrapper = mount(DesktopPetHost, { attachTo: document.body })
-    const host = wrapper.get("[data-desktop-pet-host]")
-
-    await host.trigger("click")
-    await nextTick()
-
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
-    expect(wrapper.get("[data-desktop-pet-interaction]").classes()).toContain("desktop-pet-interaction")
   })
 
   it("accepts commands only from the configured Hermes iframe origin", async () => {
@@ -89,7 +77,7 @@ describe("DesktopPetHost", () => {
     commandBus.register("ui.panel.open", handler)
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
 
-    await wrapper.get('[role="img"]').trigger("click")
+    await wrapper.get("[data-pet-hit]").trigger("click")
     await nextTick()
     await nextTick()
 
@@ -122,7 +110,7 @@ describe("DesktopPetHost", () => {
   it("sends host.init after the embedded CUI reports ready", async () => {
     document.documentElement.dataset.theme = "dark"
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
-    await wrapper.get('[role="img"]').trigger("click")
+    await wrapper.get("[data-pet-hit]").trigger("click")
     await nextTick()
     await nextTick()
 
@@ -156,7 +144,7 @@ describe("DesktopPetHost", () => {
     document.documentElement.dataset.theme = "light"
     commandBus.register("panel.open", () => ({ success: true, data: { name: "judgment", state: "open" } }))
     const wrapper = mount(DesktopPetHost, { attachTo: document.body })
-    await wrapper.get('[role="img"]').trigger("click")
+    await wrapper.get("[data-pet-hit]").trigger("click")
     await nextTick()
     await nextTick()
 

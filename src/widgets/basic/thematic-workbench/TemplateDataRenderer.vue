@@ -125,8 +125,12 @@ function scheduleSourceIssue() {
     } catch (error) { sourceIssue.value = error instanceof Error ? error.message : "字段绑定不完整" }
   }, 300)
 }
-watch([activeDocument, layerId, field, unit, method, count, threshold, coherence, progress, compare, exposure, () => props.kind, () => props.scopeKey], scheduleSourceIssue, { immediate: true, deep: true })
-const ready = computed(() => !!props.scopeKey && !!activeDocument.value && !sourceIssue.value)
+watch([activeDocument, layerId, fieldMapping, field, unit, method, count, threshold, coherence, progress, compare, exposure, () => props.kind, () => props.scopeKey], scheduleSourceIssue, { immediate: true, deep: true })
+const missingObservationFields = computed(() => {
+  if (!["thermal-infrared", "insar-deformation", "instrumental-intensity"].includes(props.kind)) { return false }
+  return requiredFields.value.some(key => !fields.value.includes(fieldMapping.value[key] || key))
+})
+const ready = computed(() => !!props.scopeKey && !!activeDocument.value && !missingObservationFields.value && !sourceIssue.value)
 watch([activeDocument, exposure], ([value]) => {
   field.value = defaultBusinessField(value, props.kind); unit.value = typeof value?.metadata.unit === "string" ? value.metadata.unit : ""
   const parameters = loadEarthquakeParameters(value?.metadata || {})

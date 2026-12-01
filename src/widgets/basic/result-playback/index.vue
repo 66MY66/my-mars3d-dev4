@@ -25,7 +25,7 @@
         <a-empty v-if="records.length === 0" description="暂无回放记录" />
         <a-list v-else :data-source="pageRows" size="small" class="list">
           <template #renderItem="{ item }">
-            <a-list-item class="snapshot-item">
+            <a-list-item>
               <a-list-item-meta :title="item.displayTitle" :description="formatDesc(item.record)" />
               <template #actions>
                 <a :href="getPlaybackUrl(item.record)" @click.prevent="play(item.record)">回放</a>
@@ -39,12 +39,12 @@
 
       <div v-if="records.length > 0" class="playback-footer">
         <a-pagination
-          size="small"
           :current="page"
           :page-size="PAGE_SIZE"
+          :page-size-options="['15']"
           :total="records.length"
-          :show-size-changer="false"
-          :show-total="showTotal"
+          show-size-changer
+          show-quick-jumper
           @change="onPageChange"
         />
       </div>
@@ -153,10 +153,6 @@ function formatSnapshotTitle(item: PlaybackRecord, indexFromNewest: number, tota
 
 function onPageChange(nextPage: number) {
   page.value = Math.max(1, Number(nextPage) || 1)
-}
-
-function showTotal(total: number) {
-  return `共 ${total} 条`
 }
 
 function readRecords(): PlaybackRecord[] {
@@ -424,7 +420,7 @@ function handleClose() {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .hint {
@@ -442,80 +438,24 @@ function handleClose() {
   font-weight: 600;
   color: var(--mars-text-color, #fff);
   line-height: 20px;
-  padding-left: 10px;
-  border-left: 3px solid var(--color-primary, #2d8cf0);
 }
 
 .list {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 2px 2px 4px;
-}
-
-.list :deep(.ant-list-item) {
-  margin: 0 0 6px;
-  padding: 12px 14px;
-  border: 1px solid var(--surface-border, rgba(23 35 61 / 12%));
-  border-radius: var(--popup-item-radius, 8px);
-  background: color-mix(in srgb, var(--popup-surface, #fff) 88%, var(--color-primary, #2d8cf0));
-  transition: background var(--transition-fast, 150ms ease), border-color var(--transition-fast, 150ms ease);
-}
-
-.list :deep(.ant-list-item:hover) {
-  border-color: color-mix(in srgb, var(--color-primary, #2d8cf0) 42%, var(--surface-border, transparent));
-  background: color-mix(in srgb, var(--popup-surface, #fff) 82%, var(--color-primary, #2d8cf0));
-}
-
-.list :deep(.ant-list-item-meta) {
-  min-width: 0;
 }
 
 .list :deep(.ant-list-item-meta-title) {
-  margin-bottom: 4px;
-  color: var(--mars-text-color, #17233d) !important;
-  font-size: 14px;
-  font-weight: 600;
+  color: #ffffff !important;
 }
 
 .list :deep(.ant-list-item-meta-description) {
-  overflow: hidden;
-  color: var(--mars-text-color-secondary, #62708a) !important;
-  font-size: 12px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #B8C2D1 !important;
 }
 
-.list :deep(.ant-list-item-action) {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-left: 18px;
-}
-
-.list :deep(.ant-list-item-action > li) {
-  padding: 0;
-}
-
-.list :deep(.ant-list-item-action a) {
-  color: var(--mars-text-color-secondary, #62708a);
-  font-size: 13px;
-  transition: color var(--transition-fast, 150ms ease);
-}
-
-.list :deep(.ant-list-item-action a:first-child) {
-  color: var(--color-primary, #2d8cf0);
-  font-weight: 600;
-}
-
-.list :deep(.ant-list-item-action a:last-child) {
-  color: var(--danger, #e74c3c);
-}
-
-.list :deep(.ant-list-item-action a:hover),
-.list :deep(.ant-list-item-action a:focus-visible) {
-  color: var(--color-primary-hover, #5aa7f5);
+.list :deep(.ant-list-item-action) > li {
+  color: #B8C2D1 !important;
 }
 
 .playback-footer {
@@ -526,7 +466,7 @@ function handleClose() {
   gap: 8px;
   margin-top: 8px;
   padding-top: 10px;
-  border-top: 1px solid var(--layout-border, rgba(23 35 61 / 12%));
+  border-top: 1px solid color-mix(in srgb, var(--text-primary, #fff) 12%, transparent);
 }
 
 .playback-footer :deep(.ant-pagination) {
@@ -544,7 +484,6 @@ function handleClose() {
   flex-direction: column;
   overflow: hidden;
   box-sizing: border-box;
-  background: var(--popup-surface, var(--mars-base-bg, #fff));
 
   .mars-dialog__content {
     display: flex;
@@ -554,22 +493,16 @@ function handleClose() {
     overflow: hidden;
   }
 
-  .mars-dialog__content {
-    background: var(--popup-surface, var(--mars-base-bg, #fff));
-  }
-}
-
-@media (max-width: 560px) {
-  .result-playback-panel .list .ant-list-item {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
+  .ant-list-item-meta-title {
+    color: #ffffff !important;
   }
 
-  .result-playback-panel .list .ant-list-item-action {
-    width: 100%;
-    justify-content: flex-start;
-    margin-left: 0;
+  .ant-list-item-meta-description {
+    color: #B8C2D1 !important;
+  }
+
+  .ant-list-item-action > li {
+    color: #B8C2D1 !important;
   }
 }
 </style>

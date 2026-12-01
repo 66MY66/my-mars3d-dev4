@@ -1,11 +1,13 @@
 import { inspectJsonContent, inspectRasterContent, recommendExpression, type ContentProfile, type ContentRecommendation } from "./content-routing"
-import { listRemoteCollections, remoteLayerAssets, remoteProxyUrl, searchStacPage, type RemoteItem, type RemoteLayerAsset } from "./remote-cartography-source"
+import { isTestSpatialItem, listRemoteCollections, clearRemoteVectorCache, remoteVectorData, searchRemoteItems, remoteLayerAssets, remoteProxyUrl, searchStacPage, type RemoteItem, type RemoteLayerAsset } from "./remote-cartography-source"
 import { cartographyFingerprint } from "./cartography-fingerprint"
 import type { RectInfo } from "./map"
 import type { WorkflowRequirement } from "./cartography-workflow"
 import { eventParametersAsset, readBackendEventParameters } from "./backend-event-parameters"
 import { isAssessmentKind, recommendAssessment } from "./assessment-products"
 import { imageryPairs } from "./imagery-comparison"
+import { isDemItem, supplementalCatalogs } from "./thematic-data-catalog"
+import { normalizeDelivery } from "./delivery-metadata"
 
 export type InspectedSource = { item: RemoteItem; asset: RemoteLayerAsset; profile: ContentProfile; fingerprint: string }
 export type ContentBinding = InspectedSource & { recommendation?: ContentRecommendation; evidence: string[]; score: number }
@@ -24,29 +26,36 @@ async function read(url: string, signal: AbortSignal) {
     return JSON.parse(text)
   } finally { clearTimeout(timer); signal.removeEventListener("abort", abort) }
 }
-export async function inspectBackendSource(item: RemoteItem, asset: RemoteLayerAsset, bounds: RectInfo, signal: AbortSignal): Promise<InspectedSource> {
+export async function inspectBackendSource(item: RemoteItem, asset: RemoteLayerAsset, bounds: RectInfo, signal: AbortSignal, eventId = ""): Promise<InspectedSource> {
   const href = item.assets[asset.key]?.href
   if (!href) { throw new Error("资产地址缺失") }
-  const proxy = remoteProxyUrl("files", href)
-  const key = JSON.stringify([proxy, item.properties.updated, asset.kind])
+  const proxy = asset.kind === "raster" && !isDemItem(item) ? remoteProxyUrl("files", href) : href
+  const key = JSON.stringify([proxy, item.properties, item.assets[asset.key], asset.kind, asset.kind === "vector" ? bounds : null])
   let entry = cache.get(key)
   if (!entry || Date.now() - entry.at > 60000) {
     const url = asset.kind === "raster" ? `/api/thematic/cog/cog/info?url=${encodeURIComponent(href)}` : proxy
-    const raw = await read(url, signal)
+    const raw = asset.kind === "vector" ? await remoteVectorData(item, asset, bounds, signal) : await read(url, signal)
     entry = { raw, fingerprint: await cartographyFingerprint(asset.kind === "raster" ? { href, revision: item.properties.updated, info: raw } : raw), at: Date.now() }
     if (cache.size >= 256) { cache.delete(cache.keys().next().value!) }
     cache.set(key, entry)
   }
   signal.throwIfAborted()
-  const profile = asset.kind === "raster" ? inspectRasterContent(entry.raw, item.properties, item.assets[asset.key]) : inspectJsonContent(entry.raw, bounds)
+  let content = entry.raw
+  if (eventId && asset.kind === "vector") { content = normalizeDelivery({ ...content, features: content.features.filter((feature: any) => !feature.properties.event_id || String(feature.properties.event_id) === eventId) }, item.properties, item.assets[asset.key]) }
+  const profile = asset.kind === "raster" ? inspectRasterContent(entry.raw, item.properties, item.assets[asset.key]) : inspectJsonContent(content, bounds)
+  if (isDemItem(item) && profile.raster) { profile.raster.roles.push("dem") }
   const inspectedAsset = profile.raster ? { ...asset, numeric: !profile.raster.rgb, quantity: profile.raster.quantity, bands: profile.raster.descriptions.map((name: string, index: number) => name || `b${index + 1}`) } : asset
   return { item, asset: inspectedAsset, profile, fingerprint: entry.fingerprint }
 }
-export async function inspectScopedCatalog(bounds: RectInfo, signal: AbortSignal, progress: (text: string) => void): Promise<ContentCatalog> {
+export async function inspectScopedCatalog(bounds: RectInfo, signal: AbortSignal, progress: (text: string) => void, eventId = ""): Promise<ContentCatalog> {
+  cache.clear(); clearRemoteVectorCache()
   const items: RemoteItem[] = []; let complete = true
   const problems: string[] = []
+  let availableCatalogs = 0
   progress("正在查询框选范围内的后端目录")
-  const collections = await listRemoteCollections(signal); let collectionIndex = 0
+  let collections: Awaited<ReturnType<typeof listRemoteCollections>> = []
+  try { collections = await listRemoteCollections(signal); availableCatalogs++ } catch (error) { signal.throwIfAborted(); complete = false; problems.push(`STAC 目录：${error instanceof Error ? error.message : "读取失败"}`) }
+  let collectionIndex = 0
   const scan = async () => {
     while (collectionIndex < collections.length) {
       const collection = collections[collectionIndex++]; let token: string | undefined; let finished = false
@@ -54,7 +63,7 @@ export async function inspectScopedCatalog(bounds: RectInfo, signal: AbortSignal
         for (let page = 0; page < 10; page++) {
           signal.throwIfAborted()
           const result = await searchStacPage({ collections: [collection.id], bbox: [bounds.west, bounds.south, bounds.east, bounds.north], limit: 100 }, signal, token)
-          items.push(...result.items)
+          items.push(...result.items.filter(item => !isTestSpatialItem(item)))
           if (!result.hasMore) { finished = true; break }
           if (!result.nextToken || items.length >= 3000) { break }; token = result.nextToken
         }
@@ -63,6 +72,13 @@ export async function inspectScopedCatalog(bounds: RectInfo, signal: AbortSignal
     }
   }
   await Promise.all([scan(), scan(), scan()])
+  const extra = await Promise.allSettled(supplementalCatalogs.map(entry => searchRemoteItems(entry.id, bounds, signal)))
+  extra.forEach((result, index) => { if (result.status === "fulfilled") { availableCatalogs++; items.push(...result.value.items.filter(item => !isTestSpatialItem(item))) } else { complete = false; problems.push(`${supplementalCatalogs[index].name}: ${result.reason instanceof Error ? result.reason.message : "读取失败"}`) } })
+  signal.throwIfAborted()
+  if (!availableCatalogs) { throw new Error(`后端目录读取失败：${problems.join("；")}`) }
+  // A newly published image pair can refer to an independent event instead of
+  // duplicating earthquake time in every STAC item.
+  const events = new Map(items.filter(item => item.collection === "earthquake-events").map(item => [String(item.properties.event_id), item]))
   const tasks = items.flatMap(item => remoteLayerAssets(item).map(asset => ({ item, asset })))
   const sources: InspectedSource[] = []; let next = 0; let finished = 0
   progress(`正在核对后端资料 0/${tasks.length}`)
@@ -70,13 +86,17 @@ export async function inspectScopedCatalog(bounds: RectInfo, signal: AbortSignal
     while (next < tasks.length) {
       signal.throwIfAborted()
       const { item, asset } = tasks[next++]
-      try { sources.push(await inspectBackendSource(item, asset, bounds, signal)) } catch (error) {
+      try { sources.push(await inspectBackendSource(item, asset, bounds, signal, eventId)) } catch (error) {
         signal.throwIfAborted(); problems.push(`${item.collection}/${item.id}/${asset.key}: ${error instanceof Error ? error.message : "内容读取失败"}`)
       }
       finished++; progress(`正在核对后端资料 ${finished}/${tasks.length}`)
     }
   }
   await Promise.all([worker(), worker(), worker()])
+  for (const source of sources) {
+    const event = events.get(String(source.item.properties.event_id || source.item.properties.eventId || ""))
+    if (event) { source.profile.metadata.relatedEventTime = event.properties.datetime }
+  }
   return { sources, items, scope: bounds, problems, complete }
 }
 export function contentBindings(catalog: ContentCatalog, entry: WorkflowRequirement, topic: string): ContentBinding[] {
@@ -101,8 +121,12 @@ export function contentBindings(catalog: ContentCatalog, entry: WorkflowRequirem
       recommendation = recommendExpression(profile, topic) || undefined
       if (!recommendation) { return [] }
       score = recommendation.score; evidence = recommendation.evidence
-    } else if (["population", "economy", "rate", "imagery", "lst"].includes(adapter)) {
-      if (!profile.raster?.roles.includes(adapter)) { return [] }
+    } else if (["population", "economy", "rate", "imagery", "lst", "dem"].includes(adapter)) {
+      if (!profile.raster) {
+        if (!profile.groups.some(group => group.roles.includes(adapter))) { return [] }
+        return [{ ...source, recommendation: undefined, evidence: ["已读取真实统计单元及专题指标"], score: 90 }]
+      }
+      if (!profile.raster.roles.includes(adapter)) { return [] }
       score = profile.raster.numeric ? 90 : 70
       if (adapter === "imagery" && profile.raster.reflective) { score = 95 }
       if (adapter === "imagery" && profile.raster.rgb && item.assets[asset.key]?.roles?.includes("visual")) { score = 100 }
@@ -116,6 +140,8 @@ export function contentBindings(catalog: ContentCatalog, entry: WorkflowRequirem
       if (!profile.groups.some(group => ["alice", "max_bt"].every(key => group.fields.some(f => f.key === key && f.numeric === group.count)))) { return [] }
       evidence = ["已读取异常指数与亮温字段；不作为地震烈度"]
     } else {
+      if (adapter === "building" && topic === "T30203000" && !recommendAssessment(profile, "building-damage")) { return [] }
+      if (adapter === "geohazard" && !recommendAssessment(profile, "geological-disaster")) { return [] }
       if (!profile.groups.some(group => group.roles.includes(adapter))) { return [] }
       evidence = [`已核对${profile.groups.flatMap(group => group.fields.map(field => field.key)).slice(0, 5).join("、")}及实际几何`]
     }

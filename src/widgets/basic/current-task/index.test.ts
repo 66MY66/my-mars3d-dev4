@@ -90,7 +90,6 @@ vi.mock("./map", () => {
     eventTarget,
     getMap: vi.fn(() => null),
     getAllLayers: vi.fn(() => []),
-    collectVisibleLayerIds: vi.fn(() => new Set()),
     listDatasetSessions: vi.fn(() => [
       {
         datasetId: "ds-ct",

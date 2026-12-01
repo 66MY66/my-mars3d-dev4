@@ -24,10 +24,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue"
-import { initShellBridge } from "@/cui-bridge/shellBridge"
 import { getCurrentTheme } from "@/shell/theme"
 import type { AppContextMessage } from "@/cui-bridge/protocol"
 import { protocolVersion } from "@/cui-bridge/protocol"
+import { getCiamToken } from "@/utils/ciam-auth"
 
 function getCuiSrc() {
   const mode = (process.env.ROUTER_MODE as any) || "hash"
@@ -206,12 +206,13 @@ function sendContext() {
 
 function onFrameLoad() {
   sendContext()
+  const token = getCiamToken()
+  if (token && frameRef.value?.contentWindow) {
+    frameRef.value.contentWindow.postMessage({ type: "CIAM_TOKEN", token }, cuiOrigin)
+  }
 }
 
-let disposeBridge: null | (() => void) = null
-
 onMounted(() => {
-  disposeBridge = initShellBridge(getCuiWindow, cuiOrigin)
   window.addEventListener("themeChange", sendContext)
   window.addEventListener("resize", onViewportResize)
   const rect = fabRef.value?.getBoundingClientRect()
@@ -242,8 +243,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  disposeBridge?.()
-  disposeBridge = null
   window.removeEventListener("themeChange", sendContext)
   window.removeEventListener("resize", onViewportResize)
 })

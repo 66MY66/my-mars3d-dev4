@@ -2,6 +2,7 @@
   <section ref="root" class="workflow-data" aria-label="专题数据接入" :inert="generating || toolsBusy || undefined">
     <ProductRequirements :topic="topic" :layers="loaded" :states="states" :busy="busy" @locate="focusRequirement" />
     <header><strong>地图图层</strong><span>{{ loaded.length }} 层</span></header>
+    <label v-if="eventOptions.length">关联地震<select v-model="eventFilter" aria-label="关联地震" :disabled="busy || generating" @change="queryAll"><option value="">全部事件（按成果关联核对）</option><option v-for="item in eventOptions" :key="item.id" :value="eventIdentity(item)">{{ remoteItemTitle(item) }} · {{ item.properties.datetime || '时间待补齐' }}</option></select></label>
     <ul v-if="loaded.length" class="operator-layers" aria-label="地图图层列表">
       <li v-for="(layer, index) in orderedLayers" :key="layer.id" :data-layer-id="layer.id">
         <label class="check"><input type="checkbox" :checked="layer.enabled !== false" :aria-label="`${layer.name}图层显示`" :disabled="busy || generating" @change="presentation(layerKey(layer), { enabled: ($event.target as HTMLInputElement).checked })" />{{ layer.name }}</label>
@@ -68,7 +69,7 @@
         <details class="quality layer-provenance"><summary>数据说明与溯源</summary>
           <p class="muted">{{ entry.note }}</p>
           <p v-if="currentItem(entry.key)" class="muted">目录单位：{{ remoteCatalogUnit(currentItem(entry.key)!, assetKeys[entry.key]) }}</p>
-          <template v-if="currentAsset(entry.key)?.numeric"><button type="button" :disabled="busy || !active" @click="queryPoint(entry.key)"><mars-icon icon="search" :width="16" />查询选区中心原值</button><p v-if="pointValues[entry.key]" class="muted">经度 {{ pointValues[entry.key].longitude.toFixed(5) }} / 纬度 {{ pointValues[entry.key].latitude.toFixed(5) }}：{{ pointValues[entry.key].value ?? '缺测' }} · {{ remoteCatalogUnit(currentItem(entry.key)!, assetKeys[entry.key]) }}</p></template>
+          <template v-if="queryAsset(entry.key)"><button type="button" :disabled="busy || !active" @click="queryPoint(entry.key)"><mars-icon icon="search" :width="16" />查询选区中心原值</button><p v-if="pointValues[entry.key]" class="muted">经度 {{ pointValues[entry.key].longitude.toFixed(5) }} / 纬度 {{ pointValues[entry.key].latitude.toFixed(5) }}：{{ pointValues[entry.key].value ?? '缺测' }} · {{ remoteCatalogUnit(currentItem(entry.key)!, queryAsset(entry.key)!.key) }}</p></template>
           <template v-if="currentItem(entry.key)?.assets.height"><button type="button" :disabled="busy || !active" @click="queryPoint(entry.key, true)"><mars-icon icon="search" :width="16" />查询选区中心派生高度</button><p v-if="heightValues[entry.key]" class="muted">经度 {{ heightValues[entry.key].longitude.toFixed(5) }} / 纬度 {{ heightValues[entry.key].latitude.toFixed(5) }}：{{ heightValues[entry.key].value ?? '缺测' }} 原始派生值；不是实际地形或人口/GDP 原值。</p></template>
           <p v-if="messages[entry.key]" :class="states[entry.key] === 'failed' ? 'error' : 'notice'">{{ messages[entry.key] }}</p>
           <p v-if="normalizedCount(entry.key)" class="muted">{{ normalizedCount(entry.key) }} 个要素的连续重复顶点已去重；未移动或新增坐标，处理记录保留在制图数据中。</p>
@@ -86,15 +87,16 @@
     <p v-if="loaded.length" class="notice" role="status">资料状态与图件业务审核分别记录；发布前在复核页面确认当前版本。</p>
     <BackendLayerPicker ref="backendPicker" :active="active" :bounds="bounds" :busy="busy" :requirements="requirements" @assign="assignBackendLayer" />
     <BackendResultDocuments v-if="bounds" :active="active" :bounds="bounds" />
-    <details class="quality missing-layers"><summary>尚未叠加与源资料 · {{ pendingRequirements.length }} 项</summary><section v-for="entry in pendingRequirements" :key="entry.key" :data-requirement-key="entry.key" tabindex="-1"><strong>{{ entry.label }}</strong><p class="muted">{{ entry.key === 'distance' ? '由真实震中与目标位置计算，不要求另交一份距离文件' : candidates[entry.key]?.length ? '后端有可用图层，请在上方叠加' : entry.key === 'dem' ? '基础地理压缩包中有等高线和高程点；当前未发布可直接上图的 DEM，源文件可从后端目录打开' : '当前查询未匹配到可直接叠加资产，可从后端目录选择；不代表后台没有数据' }}</p></section></details>
+    <details class="quality missing-layers"><summary>尚未叠加与源资料 · {{ pendingRequirements.length }} 项</summary><section v-for="entry in pendingRequirements" :key="entry.key" :data-requirement-key="entry.key" tabindex="-1"><strong>{{ entry.label }}</strong><p class="muted">{{ entry.key === 'distance' ? '由真实震中与目标位置计算，不要求另交一份距离文件' : candidates[entry.key]?.length ? '后端有可用图层，请在上方叠加' : entry.key === 'dem' ? '全国 DEM 已接入；可刷新图层或从后端目录选择，服务异常时请核对内网连接' : '当前查询未匹配到可直接叠加资产，可从后端目录选择；不代表后台没有数据' }}</p></section></details>
   </section>
 </template>
 
 <script setup lang="ts">
+import { sha256Bytes } from "./cartography-crypto"
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import * as mapWork from "./map"
 import { workflowRequirements, workflowMissing, workflowRequiresCore, workflowName, workflowCollection, workflowAssets, matchesWorkflowItem, containsBounds, intersectBounds, scopeFingerprint, clipWorkflowVector, type WorkflowRequirement, type WorkflowStatus } from "./cartography-workflow"
-import { searchRemoteItems, searchStacPage, refreshRemoteItem, remoteLayerAssets, remoteItemTitle, remoteItemTime, remoteItemNotice, remoteCatalogUnit, remoteBounds, remoteVector, remotePoint, remoteHeightPoint, remoteItemPath, type RemotePoint, type RemoteItem } from "./remote-cartography-source"
+import { searchRemoteItems, searchStacPage, refreshRemoteItem, remoteLayerAssets, remoteItemTitle, remoteItemTime, remoteItemNotice, remoteCatalogUnit, remoteBounds, remoteVector, pointQueryAsset, remotePoint, remoteHeightPoint, remoteItemPath, type RemotePoint, type RemoteItem } from "./remote-cartography-source"
 import { readCartographyWindow, type SourceWindowOptions } from "./cartography-source-window"
 import { backendDisplay, backendRange, classifiedDisplay, backendRenderPlan, backendRasterLayer, backendMapLayer } from "./cartography-backend-render"
 import type { DbtLayer } from "./dbt116-standard"
@@ -117,11 +119,14 @@ import { selectContentRole } from "./content-role-selection"
 import LayerStyleEditor from "./LayerStyleEditor.vue"
 import LayerAnalysisTools from "./LayerAnalysisTools.vue"
 import { layerStyleDocument } from "./layer-style-options"
-import { renderTemplateDocument, type TemplateOptions } from "./template-renderer"
+import { renderTemplateDocument, type TemplateDocument, type TemplateOptions } from "./template-renderer"
 import { businessResult } from "./business-map-data"
 import ProductRequirements from "./ProductRequirements.vue"
 import { isAssessmentKind } from "./assessment-products"
 import { imageryPairs, comparisonBounds, type ImageryComparison } from "./imagery-comparison"
+import { earthquakeFeaturePath, isDemItem, supplementalCatalogs, eventIdentity, relatedToEvent } from "./thematic-data-catalog"
+import { clearRemoteVectorCache } from "./remote-cartography-source"
+import { normalizeDelivery } from "./delivery-metadata"
 
 const props = withDefaults(defineProps<{ topic: string; bounds: mapWork.RectInfo | null; active: boolean; composeReady?: boolean; autoMatch?: boolean }>(), { composeReady: true, autoMatch: false })
 const emit = defineEmits<{ change: [layers: DbtLayer[], bounds: mapWork.RectInfo | null]; compose: []; "view-map": []; "expression-input-ready": []; "generate-expression": [] }>()
@@ -144,7 +149,8 @@ function changeTopicDate(date: string) {
 const contentProblems = ref<string[]>([])
 const manualItems = shallowRef<Record<string, RemoteItem>>({})
 const referenceRequirement: WorkflowRequirement = { key: "catalog-reference", label: "其他参考图层", role: "business", group: "optional", note: "由后端目录选择的真实资产，保留源数据语义" }
-const requirements = computed(() => [...workflowRequirements(props.topic), ...(manualItems.value[referenceRequirement.key] ? [referenceRequirement] : [])])
+const catalogEventRequirement: WorkflowRequirement = { key: "catalog-event", label: "地震事件参数", role: "event", group: "optional", adapter: "event-parameters", note: "独立地震目录的原始震情参数" }
+const requirements = computed(() => [...workflowRequirements(props.topic), ...(manualItems.value["catalog-event"] ? [catalogEventRequirement] : []), ...(manualItems.value[referenceRequirement.key] ? [referenceRequirement] : [])])
 const root = ref<HTMLElement>()
 const backendPicker = ref<InstanceType<typeof BackendLayerPicker>>()
 function openDataPreparation(key?: string) { backendPicker.value?.open(key || requirements.value.find(entry => entry.group === "required" && !bindings.value[entry.key])?.key) }
@@ -234,6 +240,8 @@ async function addAnalysisLayer(source: DbtLayer, result: BusinessMapResult) {
 type ProofInput = { item: RemoteItem; asset: ReturnType<typeof remoteLayerAssets>[number]; scope: mapWork.RectInfo; plan: ReturnType<typeof backendRenderPlan>; mapFingerprint: string }
 const proofInputs = new Map<string, ProofInput>()
 const sourceSnapshots = new Map<string, RemoteItem>()
+const eventFilter = ref("")
+const eventOptions = shallowRef<RemoteItem[]>([])
 const busy = ref(false); const error = ref(""); const status = ref(""); const savedTask = ref(false)
 let request: AbortController | undefined; let revision = 0; let disposed = false
 const storageKey = "mars3d.cartography.workflow.v1"
@@ -252,8 +260,15 @@ function selectedImageryPair() {
   const selectedSource = (key: string, source: (typeof before)[number]) => candidateKey(key, source.item) === selected.value[key] && source.asset.key === assetKeys.value[key]
   return imageryPairs([...before.filter(source => selectedSource("imagery-before", source)), ...after.filter(source => selectedSource("imagery-after", source))]).find(pair => selectedSource("imagery-before", pair.before as (typeof before)[number]) && selectedSource("imagery-after", pair.after as (typeof before)[number]))
 }
-function searchCollection(collection: string, bounds: mapWork.RectInfo, signal: AbortSignal, token?: string) {
-  return collection === "*" ? searchStacPage({ bbox: [bounds.west, bounds.south, bounds.east, bounds.north], limit: 50 }, signal, token) : searchRemoteItems(collection, bounds, signal, token)
+async function searchCollection(collection: string, bounds: mapWork.RectInfo, signal: AbortSignal, token?: string) {
+  if (collection !== "*") { return searchRemoteItems(collection, bounds, signal, token) }
+  const result = await searchStacPage({ bbox: [bounds.west, bounds.south, bounds.east, bounds.north], limit: 50 }, signal, token)
+  if (!token) {
+    for (const catalog of supplementalCatalogs) {
+      try { result.items.push(...(await searchRemoteItems(catalog.id, bounds, signal)).items) } catch (error) { signal.throwIfAborted(); contentProblems.value.push(`${catalog.name}：${error instanceof Error ? error.message : "读取失败"}`) }
+    }
+  }
+  return result
 }
 function rejectedCount(key: string) { return Number((bindings.value[key]?.data as { metadata?: Record<string, any> })?.metadata?.rejectedCount || 0) }
 function normalizedCount(key: string) { return Number((bindings.value[key]?.data as { metadata?: Record<string, any> })?.metadata?.normalizedFeatures?.length || 0) }
@@ -272,6 +287,10 @@ function assetsFor(key: string) {
   const assets = workflowAssets(item, entry.adapter, props.bounds)
   if (item.id !== "SP-swchina-basegeo-250k" || assets.length < 2) { return assets }
   return [{ ...assets[0], title: `${entry.label} · 自动拼接 ${assets.length} 幅已发布图幅` }]
+}
+function queryAsset(key: string) {
+  const item = currentItem(key)
+  return item && pointQueryAsset(item, currentAsset(key))
 }
 function currentAsset(key: string) { return assetsFor(key).find(asset => asset.key === assetKeys.value[key]) }
 function isClassified(key: string) { const item = currentItem(key); const asset = currentAsset(key); return !!item && !!asset && classifiedDisplay(item, asset, props.topic) }
@@ -338,9 +357,9 @@ async function queryPoint(key: string, height = false) {
   const ticket = revision; const controller = new AbortController(); request = controller; busy.value = true; error.value = ""
   try {
     const longitude = (bounds.west + bounds.east) / 2; const latitude = (bounds.south + bounds.north) / 2
-    const asset = currentAsset(key)
+    const asset = queryAsset(key)
     if (!height && !asset) { return }
-    const value = height ? await remoteHeightPoint(item, longitude, latitude, controller.signal) : await remotePoint(item, asset!, options.value[key].band, longitude, latitude, controller.signal)
+    const value = height ? await remoteHeightPoint(item, longitude, latitude, controller.signal) : await remotePoint(item, asset!, asset!.key === assetKeys.value[key] ? options.value[key].band : 1, longitude, latitude, controller.signal)
     if (ticket === revision && !disposed && props.active) { (height ? heightValues : pointValues).value[key] = value }
   } catch (err) { if (ticket === revision && !controller.signal.aborted) { error.value = err instanceof Error ? err.message : "后台点查失败" } } finally { if (ticket === revision) { busy.value = false } }
 }
@@ -352,6 +371,7 @@ watch([() => props.topic, () => scopeFingerprint(props.bounds), () => props.acti
 }, { immediate: true })
 async function queryAll() {
   if (!props.active || !props.bounds || busy.value) { return }
+  clearRemoteVectorCache()
   if (props.autoMatch) { await matchContent(); return }
   const previous = { ...selected.value }; reset(); const token = revision; const scope = { ...props.bounds }; const controller = new AbortController(); request = controller
   busy.value = true
@@ -398,9 +418,14 @@ async function matchContent() {
   reset(); const ticket = revision; const scope = { ...props.bounds! }; const controller = new AbortController(); request = controller; busy.value = true
   const timer = setTimeout(() => controller.abort(), 150000)
   try {
-    const catalog = await inspectScopedCatalog(scope, controller.signal, text => { if (ticket === revision) { status.value = text } })
+    const catalog = await inspectScopedCatalog(scope, controller.signal, text => { if (ticket === revision) { status.value = text } }, eventFilter.value)
     if (disposed || ticket !== revision || !props.active) { return }
     contentProblems.value = catalog.problems
+    eventOptions.value = (catalog.items || []).filter(item => item.collection === "earthquake-events")
+    if (eventFilter.value) {
+      catalog.items = catalog.items?.filter(item => relatedToEvent(item, eventFilter.value))
+      catalog.sources = catalog.sources.filter(source => relatedToEvent(source.item, eventFilter.value) && (!source.profile.metadata.eventId || String(source.profile.metadata.eventId) === eventFilter.value))
+    }
     const business = requirements.value.find(entry => entry.adapter === "business-vector")
     const businessFingerprints = new Set(business ? contentBindings(catalog, business, props.topic).slice(0, 1).map(source => source.fingerprint) : [])
     const intensityRequirement = requirements.value.find(entry => entry.adapter === "assessment-intensity")
@@ -409,7 +434,8 @@ async function matchContent() {
       let choices = contentBindings(catalog, entry, props.topic)
       if (entry.adapter !== "business-vector" && entry.group === "optional") { choices = choices.filter(source => !businessFingerprints.has(source.fingerprint)) }
       if (entry.adapter === "event-parameters" && intensitySource) {
-        const related = choices.filter(source => source.item.collection === intensitySource.item.collection && source.item.id === intensitySource.item.id)
+        const eventId = eventIdentity(intensitySource.item)
+        const related = choices.filter(source => eventId ? eventIdentity(source.item) === eventId : source.item.collection === intensitySource.item.collection && source.item.id === intensitySource.item.id)
         if (related.length) { choices = related }
       }
       contentChoices.value = { ...contentChoices.value, [entry.key]: choices }
@@ -486,7 +512,7 @@ async function render(entry: WorkflowRequirement) {
     const displayScope = comparisonBounds(scope, comparison)
     let raw: Awaited<ReturnType<typeof readCartographyWindow>> | null = null
     let statisticsNotice = ""
-    if (asset.kind === "raster" && asset.numeric) {
+    if (asset.kind === "raster" && asset.numeric && !isDemItem(item)) {
       try { raw = await readCartographyWindow(item, asset, scope, { ...options.value[entry.key], statisticsOnly: true }, controller.signal) } catch (err) {
         if (err instanceof Error && err.message.includes("100 万") && !classifiedDisplay(item, asset, props.topic)) { statisticsNotice = "选区超过原始像元统计上限，仅加载后台瓦片，未生成选区统计。" } else { throw err }
       }
@@ -495,7 +521,8 @@ async function render(entry: WorkflowRequirement) {
     if (plan?.kind === "temperature" && options.value[entry.key].automatic !== false) { options.value[entry.key].minimum = plan.params.minimum; options.value[entry.key].maximum = plan.params.maximum }
     const raster = plan ? await backendMapLayer(item, asset, displayScope, plan, controller.signal) : null
     const eventSource = entry.adapter === "event-parameters"
-    const sourceUrl = eventSource ? `http://192.168.10.15:5951${remoteItemPath(item)}` : item.assets[asset.key].href
+    const eventUrl = item.collection === "earthquake-events" ? earthquakeFeaturePath(item) : `/api/thematic/stac${remoteItemPath(item)}`
+    const sourceUrl = eventSource ? eventUrl : item.assets[asset.key].href
     const fromSupplement = supplementalItem(item) && !eventSource
     let vector = eventSource ? readBackendEventVector(item, scope) : null
     const sheetKeys = fromSupplement ? supplementalSheetKeys(item, asset.key, scope) : [asset.key]
@@ -509,6 +536,18 @@ async function render(entry: WorkflowRequirement) {
       vector = fromSupplement && item.id === "SP-swchina-basegeo-250k" ? mergeSupplementalSheets(documents, sheetKeys, item) : documents[0]
     }
     if (vector && !fromSupplement && !eventSource) { vector = clipWorkflowVector(vector, scope) }
+    const selectedEvent = loaded.value.find(layer => layer.role === "event" && layer.enabled !== false)?.data as TemplateDocument | undefined
+    const eventId = eventFilter.value || String(selectedEvent?.metadata?.event_id || "")
+    if (!eventSource && eventId && !relatedToEvent(item, eventId)) { throw new Error("此成果关联的地震与当前震情不同，请选择同一事件的成果") }
+    if (!eventSource && eventId && vector?.metadata.eventId && String(vector.metadata.eventId) !== eventId) { throw new Error("要素成果声明的事件与当前选择不同") }
+    if (eventSource) {
+      const nextEvent = eventIdentity(item)
+      const conflict = loaded.value.find(layer => layer.role !== "event" && layer.enabled !== false && (((layer.data as TemplateDocument)?.metadata?.eventId && String((layer.data as TemplateDocument).metadata.eventId) !== nextEvent) || (sourceSnapshots.get(layerKey(layer)) && !relatedToEvent(sourceSnapshots.get(layerKey(layer))!, nextEvent))))
+      if (conflict) { throw new Error(`已加载的${conflict.name}属于其他事件，请先移除或通过关联地震重新查询`) }
+    }
+    if (vector && !eventSource && eventId) {
+      vector = normalizeDelivery({ ...vector, features: vector.features.filter(feature => !feature.properties.event_id || String(feature.properties.event_id) === eventId), metadata: { ...vector.metadata, selectedEventId: eventId } }, item.properties, item.assets[asset.key])
+    }
     if (vector && props.autoMatch && contentChoices.value[entry.key]?.length) { vector = selectContentRole(vector, entry.adapter || entry.key) }
     if (vector && entry.adapter === "business-vector" && props.autoMatch) {
       const recommendation = recommendExpression(inspectJsonContent(vector), props.topic)
@@ -518,14 +557,19 @@ async function render(entry: WorkflowRequirement) {
     if (entry.adapter === "business-vector" && !vector) { throw new Error("本产品需要带真实要素与属性的矢量资料；栅格可作为参考图层加载，不能直接绑定为业务字段") }
     if (vector && !vector.features.length) { throw new Error("目录覆盖框相交，但选区内没有真实矢量要素") }
     const inputOnly = entry.adapter === "business-vector"
-    const assessmentScene = entry.adapter === "assessment-product" && vector && isAssessmentKind(props.topic) ? renderTemplateDocument(props.topic, vector, scope) : null
+    let assessmentScene = entry.adapter === "assessment-product" && vector && isAssessmentKind(props.topic) ? renderTemplateDocument(props.topic, vector, scope) : null
+    if (vector && !fromSupplement && !inputOnly && !assessmentScene) {
+      if (entry.role === "intensity") { assessmentScene = renderTemplateDocument("unique-value", vector, scope, { field: "intensity", palette: "intensity" }) }
+      if (entry.key === "building" && props.topic === "T30203000") { assessmentScene = renderTemplateDocument("building-damage", vector, scope) }
+      if (entry.key === "geohazard") { assessmentScene = renderTemplateDocument("geological-disaster", vector, scope) }
+    }
     const resultStyle = !inputOnly && vector && backendResultFields(item).length ? presentBackendResult(item, vector, vectorFields.value[entry.key], backgroundDisplays.value[entry.key]) : null
     if (resultStyle) { vector = resultStyle.document }
     const supplementalStyle = !inputOnly && vector && fromSupplement ? presentSupplementalVector(item, asset.key, vector) : null
     if (supplementalStyle) { vector = supplementalStyle.document }
     controller.signal.throwIfAborted()
     if (disposed || token !== revision || !props.active) { return }
-    const fingerprint = raster?.fingerprint || Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ item, vector, scope })))), b => b.toString(16).padStart(2, "0")).join("")
+    const fingerprint = raster?.fingerprint || Array.from(new Uint8Array(await sha256Bytes(new TextEncoder().encode(JSON.stringify({ item, vector, scope })))), b => b.toString(16).padStart(2, "0")).join("")
     controller.signal.throwIfAborted()
     if (disposed || token !== revision || !props.active) { return }
     let tileError = ""
@@ -556,7 +600,8 @@ async function render(entry: WorkflowRequirement) {
     if (tileError) { throw new Error(tileError) }
     if (!raster) { layer.onlineSource!.rendering!.parameters = { vectorField: vectorFields.value[entry.key] || "", contentRole: vector?.metadata.contentSelection?.role, ...(resultStyle ? { resultDisplay: resultStyle.display } : {}) } }
     if (disposed || token !== revision || !props.active || controller.signal.aborted) { return }
-    if (eventSource) { layer.order = 100; layer.legend = [{ label: "震中（后台随包参考）", color: "#ffce00" }]; layer.onlineSource!.rendering!.kind = "后台条目震情参数 · 非审核目录事件"; layer.coverageEvidence = "震中坐标来自后台条目属性，不代表选区要素完整性" }
+    if (isDemItem(item)) { layer.order = 5; layer.unit = "m" }
+    if (eventSource) { layer.order = 100; layer.legend = [{ label: "震中（后台随包参考）", color: "#ffce00" }]; layer.onlineSource!.rendering!.kind = item.collection === "earthquake-events" ? "独立地震目录参数 · 待核验" : "后台条目震情参数 · 非审核目录事件"; layer.coverageEvidence = "震中坐标来自后台条目属性，不代表选区要素完整性" }
     if (!eventSource && !needsCoverageCheck(layer)) { layer.coverageEvidence = "目录范围为要素包络，不作为选区覆盖完整性证明" }
     mapWork.updateWorkflowPresentation(entry.key, layer)
     if (entry.group === "topic" && ["T30102000", "raster-ramp", "raster-threshold", "contour"].includes(props.topic)) {

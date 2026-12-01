@@ -95,7 +95,7 @@
             :customRow="customTableRow"
             :row-selection="rowSelection"
             bordered
-            :pagination="{ pageSize: 5 }"
+            :pagination="{ pageSize: 5, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: ['5'] }"
             :columns="columns"
             :data-source="typhoonList"
             rowKey="id"

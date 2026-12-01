@@ -2,7 +2,7 @@
   <section v-if="product" class="product-requirements" aria-label="专题产品要求与资料状态">
     <header><strong>{{ product.name }}</strong><span :class="{ ready: !missing.length, pending: missing.length }" role="status">{{ busy ? '正在核对资料' : missing.length ? '专题资料待补齐' : '所需图层已显示' }}</span></header>
     <p v-if="!busy && missing.length" class="pending">待补齐：{{ missing.join('；') }}</p>
-    <p v-if="!busy && missing.includes('地形')" class="pending">地形资料尚未提供独立接口；现有基础地理压缩包含等高线和高程点，不能替代 DEM 晕渲图层。</p>
+    <p v-if="!busy && missing.includes('地形')" class="pending">全国 DEM 已提供地形接口，请在地形图层中叠加，并核对实际覆盖范围。</p>
     <details><summary>产品要求与制图依据</summary>
       <dl><dt>用途</dt><dd>{{ product.purpose }}</dd><dt>表达</dt><dd>{{ product.expression }}</dd><dt>统计</dt><dd>{{ product.statistics }}</dd><dt>适用边界</dt><dd>{{ product.boundary }}</dd><dt>依据</dt><dd>{{ product.standards.join('；') }}</dd></dl>
       <ul><li v-for="entry in requirements" :key="entry.key"><span>{{ entry.label }}</span><span>{{ entry.group === 'optional' ? '参考' : entry.group === 'topic' ? '任选一类' : '必需' }}</span><button v-if="!visible.has(entry.key)" type="button" @click="emit('locate', [entry.key])">{{ inputOnly.has(entry.key) ? '配置指标' : sourceAction(entry.key) }}</button><span v-else>已显示</span></li></ul>

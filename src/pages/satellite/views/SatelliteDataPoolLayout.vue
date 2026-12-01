@@ -358,7 +358,7 @@
               :loading="catalogSearch.loading"
               size="small"
               row-key="key"
-              :pagination="{ pageSize: 5 }"
+              :pagination="{ pageSize: 5, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: ['5'] }"
               :scroll="{ y: 240 }"
             >
               <template #bodyCell="{ column, record }">
@@ -490,9 +490,9 @@ export default {
         upload: []
       },
       dataListPagination: {
-        access: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, pageSizeOptions: ["5", "10", "20"], showTotal: (total) => `共 ${total} 条数据` },
-        output: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, pageSizeOptions: ["5", "10", "20"], showTotal: (total) => `共 ${total} 条数据` },
-        upload: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, pageSizeOptions: ["5", "10", "20"], showTotal: (total) => `共 ${total} 条数据` }
+        access: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: ["5", "10", "20"] },
+        output: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: ["5", "10", "20"] },
+        upload: { current: 1, pageSize: 5, total: 0, showSizeChanger: true, showQuickJumper: true, pageSizeOptions: ["5", "10", "20"] }
       },
       dataListRecords: {
         access: { month: [], week: [] },
@@ -562,7 +562,6 @@ export default {
         total: 0,
         showSizeChanger: true,
         showQuickJumper: true,
-        showTotal: (total) => `共 ${total} 条数据`,
         pageSizeOptions: ["10", "20", "50", "100"]
       },
 

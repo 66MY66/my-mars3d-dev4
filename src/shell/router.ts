@@ -1,11 +1,6 @@
-import { createRouter, createWebHashHistory, createWebHistory } from "vue-router"
+import { createRouter, createWebHashHistory, createWebHistory, type RouteRecordRaw } from "vue-router"
 
-export const router = createRouter({
-  history:
-    (process.env.ROUTER_MODE || "hash") === "history"
-      ? createWebHistory(process.env.BASE_URL || "/")
-      : createWebHashHistory(process.env.BASE_URL || "/"),
-  routes: [
+const routes: RouteRecordRaw[] = [
     {
       path: "/",
       component: () => import("@/pages/map/App.vue")
@@ -48,4 +43,16 @@ export const router = createRouter({
       ]
     }
   ]
-})
+
+export function createRouterInstance(base?: string) {
+  const realBase = base || (process.env.BASE_URL as string) || "/"
+  return createRouter({
+    history:
+      (process.env.ROUTER_MODE || "hash") === "history"
+        ? createWebHistory(realBase)
+        : createWebHashHistory(realBase),
+    routes
+  })
+}
+
+export const router = createRouterInstance()

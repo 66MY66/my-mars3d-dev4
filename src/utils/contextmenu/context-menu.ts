@@ -239,10 +239,6 @@ export function getContextMenu(map: mars3d.Map, options: ContextMenuOptions): Me
   const reasonNoPermission = "当前账号无权限使用该功能"
   const reasonServiceUnavailable = "功能暂不可用，请稍后重试"
 
-  function hasServiceForAnalysis(): boolean {
-    return typeof activateWidget === "function"
-  }
-
   function hasServiceForStats(): boolean {
     return typeof openDisasterStats === "function"
   }
@@ -283,72 +279,12 @@ export function getContextMenu(map: mars3d.Map, options: ContextMenuOptions): Me
     return out
   }
 
-  function bboxRingOfLonLatPoints(points: Array<{ lng: number; lat: number }>, padM: number): Array<[number, number]> | null {
-    if (!points.length) {
-      return null
-    }
-    let minLng = Infinity
-    let minLat = Infinity
-    let maxLng = -Infinity
-    let maxLat = -Infinity
-    let sumLat = 0
-    for (const p of points) {
-      minLng = Math.min(minLng, p.lng)
-      minLat = Math.min(minLat, p.lat)
-      maxLng = Math.max(maxLng, p.lng)
-      maxLat = Math.max(maxLat, p.lat)
-      sumLat += p.lat
-    }
-    const latMid = sumLat / points.length
-    const dLat = metersToDegLat(padM)
-    const dLng = metersToDegLng(padM, latMid)
-    const a = { lng: minLng - dLng, lat: minLat - dLat }
-    const b = { lng: maxLng + dLng, lat: minLat - dLat }
-    const c = { lng: maxLng + dLng, lat: maxLat + dLat }
-    const d = { lng: minLng - dLng, lat: maxLat + dLat }
-    return [
-      [a.lng, a.lat],
-      [b.lng, b.lat],
-      [c.lng, c.lat],
-      [d.lng, d.lat]
-    ]
-  }
-
   function resolvePolygonRingFromMap(): Array<[number, number]> | null {
     const rings = typeof options.getPolygonRings === "function" ? options.getPolygonRings() : getPolygonRingsFromMap(map)
     if (!rings || rings.length === 0) {
       return null
     }
     return rings[rings.length - 1]?.ring || null
-  }
-
-  function resolveTargetRingForAnalysis(e: any): Array<[number, number]> | null {
-    if (isAnyPolygon(e)) {
-      return resolvePolygonLikeRing(e.graphic)
-    }
-    if (isPointMarker(e)) {
-      const center = getGraphicCenter(e.graphic)
-      if (!center) {
-        return null
-      }
-      return circleRing({ lng: center.lng, lat: center.lat }, 10, 48)
-    }
-    if (isLineMarker(e)) {
-      const coords = e.graphic?.positions || e.graphic?.coordinates
-      if (!Array.isArray(coords) || coords.length < 2) {
-        return null
-      }
-      const pts: Array<{ lng: number; lat: number }> = []
-      for (const c of coords) {
-        try {
-          const pt = mars3d.LngLatPoint.fromCartesian(c)
-          pts.push({ lng: pt.lng, lat: pt.lat })
-        } catch {
-        }
-      }
-      return bboxRingOfLonLatPoints(pts, 10)
-    }
-    return resolvePolygonRingFromMap()
   }
 
   function resolveSelectedPolygonRing(e: any): Array<[number, number]> | null {
@@ -928,47 +864,6 @@ ${vertices.map((v) => `  ${v.lng.toFixed(6)}, ${v.lat.toFixed(6)}`).join("\n")}`
     return ctx.graphic?.attr?.isAnomaly === true
   }
 
-  /** 缓冲区分析 */
-  const handleBufferAnalysis = (e: any) => {
-    if (!hasServiceForAnalysis()) {
-      onToast(reasonServiceUnavailable, "error")
-      return
-    }
-    if (!canUse("analysis:buffer")) {
-      onToast(reasonNoPermission, "error")
-      return
-    }
-    let target: any = null
-    if (isPointMarker(e)) {
-      const center = getGraphicCenter(e.graphic)
-      if (center) {
-        target = { type: "point", coordinates: [center.lng, center.lat], source: "marker", sourceId: e.graphic?.id }
-      }
-    } else if (isLineMarker(e)) {
-      const coordinates = (e.graphic?.positions || e.graphic?.coordinates || []).map((position: any) => {
-        try {
-          const point = mars3d.LngLatPoint.fromCartesian(position)
-          return [point.lng, point.lat]
-        } catch {
-          return Array.isArray(position) ? [Number(position[0]), Number(position[1])] : null
-        }
-      }).filter((position: any) => Array.isArray(position) && position.every(Number.isFinite))
-      if (coordinates.length >= 2) {
-        target = { type: "polyline", coordinates, source: "marker", sourceId: e.graphic?.id }
-      }
-    } else {
-      const ring = resolveTargetRingForAnalysis(e)
-      if (ring && ring.length >= 3) {
-        target = { type: "polygon", ring, source: isAnyPolygon(e) ? "marker" : "selection", sourceId: e.graphic?.id }
-      }
-    }
-    if (!target) {
-      onToast(reasonNoSelection, "info")
-      return
-    }
-    activateWidget!("spatial-analysis", { type: "buffer", target, sourceGraphic: e.graphic })
-  }
-
   /** 生成圆形缓冲区环坐标 */
   const generateBufferRing = (center: { lng: number; lat: number }, radiusMeters: number): Array<[number, number]> => {
     const ring: Array<[number, number]> = []
@@ -1289,14 +1184,6 @@ ${vertices.map((v) => `  ${v.lng.toFixed(6)}, ${v.lat.toFixed(6)}`).join("\n")}`
         return isPointMarker(e)
       },
       callback: handleLocate
-    },
-    {
-      text: "缓冲区分析",
-      icon: "fa fa-bullseye",
-      show: function (e: any) {
-        return isPointMarker(e)
-      },
-      callback: handleBufferAnalysis
     },
     {
       text: "编辑",

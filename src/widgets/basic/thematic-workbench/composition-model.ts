@@ -1,3 +1,4 @@
+import { cartographyUuid } from "./cartography-crypto"
 import { snapRect, type Rect2D } from "./cartography-layout"
 import { cartographySymbolDefinitions, type CartographySymbolKind } from "./template-icon-registry"
 import { STANDARD_SHEET, STANDARD_SLOTS, standardChartSlots } from "./cartography-standard-layout"
@@ -69,7 +70,7 @@ text: { x: 60, y: 800, w: 420, h: 72 },
     image: { x: 820, y: 650, w: 340, h: 240 }
   }
   const labels: Record<CompositionKind, string> = { map: "主图", title: "标题", legend: "图例", north: "指北针", scale: "比例尺", time: "时间", source: "来源", text: "文本", chart: "图表", symbol: "图标", image: "副图", description: "内容说明", agency: "制图单位" }
-  return { id: `${kind}-${crypto.randomUUID()}`, kind, label: labels[kind], text, chartType, ...(STANDARD_SLOTS[kind as keyof typeof STANDARD_SLOTS] || layouts[kind]), fontSize: kind === "title" ? 36 : 21, color: "#222222", align: kind === "title" ? "center" : "left", font: "sans", rotation: 0, background: "transparent" }
+  return { id: `${kind}-${cartographyUuid()}`, kind, label: labels[kind], text, chartType, ...(STANDARD_SLOTS[kind as keyof typeof STANDARD_SLOTS] || layouts[kind]), fontSize: kind === "title" ? 36 : 21, color: "#222222", align: kind === "title" ? "center" : "left", font: "sans", rotation: 0, background: "transparent" }
 }
 
 export function readCompositionRaster(raw: unknown): CompositionRaster | null {

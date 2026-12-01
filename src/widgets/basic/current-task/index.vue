@@ -45,8 +45,8 @@
             <mars-switch :checked="taskLocked" @change="handleReadonlyChange" />
           </a-tooltip>
         </div>
-        <a-tooltip title="恢复默认并刷新当前任务">
-          <button type="button" class="task-header-icon-btn" aria-label="默认恢复" :disabled="taskRefreshLoading" @click="refreshCurrentTask">
+        <a-tooltip title="默认恢复">
+          <button type="button" class="task-header-icon-btn" :disabled="taskRefreshLoading" aria-label="默认恢复" @click="refreshCurrentTask">
             <mars-icon icon="refresh" :width="16" />
           </button>
         </a-tooltip>
@@ -70,7 +70,7 @@
                   class="task-title-input"
                   aria-label="当前任务名称"
                   @keydown.enter="saveTaskTitle"
-                  @keydown.esc="cancelTaskTitleEdit"
+                  @keydown.esc="cancelTaskTitle"
                   @blur="saveTaskTitle"
                 >
               </div>
@@ -94,7 +94,7 @@
 
                 <div class="task-section-content">
                 <div v-show="activeSection === 'layers'" class="tree-panel section-panel">
-                  <div v-if="!treeData.length" class="empty">
+                  <div v-if="!selectedGroupId" class="empty">
                     <a-empty description="暂无可用的任务批次，请先导入到地图" :image-style="{ height: '60px' }" />
                   </div>
                   <div v-else class="layers-panel">
@@ -501,22 +501,6 @@
     </a-form>
   </a-modal>
 
-  <a-modal v-model:open="quickCreateOpen" title="保存框选内容" @cancel="cancelQuickCreate">
-    <a-form layout="vertical">
-      <a-form-item label="名称" required>
-        <a-input v-model:value="quickCreateName" placeholder="请输入名称" />
-      </a-form-item>
-      <a-form-item label="保存到目录">
-        <a-select v-model:value="quickCreatePid" :options="groupOptions" placeholder="请选择父分组" />
-      </a-form-item>
-    </a-form>
-    <template #footer>
-      <a-button @click="cancelQuickCreate">取消</a-button>
-      <a-button type="primary" @click="confirmQuickCreate(true)">保存并上图</a-button>
-      <a-button @click="confirmQuickCreate(false)">仅保存</a-button>
-    </template>
-  </a-modal>
-
   <a-modal v-model:open="artifactLinkOpen" title="关联附件到版本" @ok="confirmLinkArtifact" @cancel="cancelLinkArtifact">
     <a-form layout="vertical">
       <a-form-item label="版本">
@@ -532,12 +516,6 @@
     :initialSubmitForReview="saveDialogMode === 'publish'"
   />
 
-  <DatasetImportModal
-    v-model:open="fileImportOpen"
-    :datasetId="currentDataset?.datasetId"
-    :sessionRootId="selectedGroupId"
-    @imported="handleFileImported"
-  />
 </template>
 
 <script setup lang="ts">
@@ -560,7 +538,6 @@ import { isSuperAdmin } from "@/shell/permission"
 import * as mars3d from "mars3d"
 import SaveManifestDialog from "../dataset-repository/components/SaveManifestDialog.vue"
 import ArtifactPreview from "../dataset-repository/components/ArtifactPreview.vue"
-import DatasetImportModal from "@/components/Dataset/DatasetImportModal.vue"
 import { getArtifacts, getArtifactDownloadUrl, smartUploadArtifact, deleteArtifact, linkArtifactToDataset, formatArtifactSize, getArtifactTypeName } from "../dataset-repository/services/eoapi-artifacts"
 import type { Artifact, ArtifactType, Manifest, ServiceRef, ThematicJob, ThematicJobResult } from "../dataset-repository/types/eoapi-types"
 import { listDatasetRevisions, getLatestDatasetManifest, getRevisionManifest, forkDataset, saveDatasetRevision } from "../dataset-repository/services/eoapi-datasets"
@@ -568,7 +545,7 @@ import { eoApiConfig } from "../dataset-repository/services/eoapi-config"
 import { connectDatasetSync, disconnectDatasetSync, onDatasetSync, type DatasetSyncDetail } from "../dataset-repository/services/dataset-sync"
 import { getDirectoryLocks, upsertDirectoryLock, type DirectoryLockRecord } from "../dataset-repository/services/eoapi-directory-locks"
 import { diffManifests } from "../dataset-repository/services/manifest-diff"
-import { buildScopedGroupId, buildScopedLayerId, buildScopedLayerPrefix, ensureUniqueMapLayerId, normalizeLayerIdToken } from "../dataset-repository/services/layer-id"
+import { buildScopedLayerPrefix, ensureUniqueMapLayerId, normalizeLayerIdToken } from "../dataset-repository/services/layer-id"
 import { restoreWorkspace } from "../dataset-repository/workspace/restore"
 import { serializeWorkspace } from "../dataset-repository/workspace/serialize"
 import { getJobs, getJobResult } from "../dataset-repository/services/eoapi-thematics"
@@ -622,18 +599,12 @@ const superAdminUser = computed(() => isSuperAdmin())
 
 const saveDialogOpen = ref(false)
 const saveDialogMode = ref<"save" | "publish">("save")
-const fileImportOpen = ref(false)
-const syncingNow = ref(false)
 const taskRefreshLoading = ref(false)
 const sessionRefreshLoading = ref(false)
 const sessionRefreshText = ref("")
 let sessionRefreshTimer: number | null = null
 let sessionRefreshMessageTimer: number | null = null
 let pendingSessionSyncDetail: DatasetSyncDetail | null = null
-
-watch(fileImportOpen, (open) => {
-  setWidgetProtected("current-task", open)
-})
 
 type HighlightSeg = { text: string; matched: boolean }
 const layerSearch = ref("")
@@ -678,157 +649,6 @@ const selectedLayerFilter = computed(() => {
 })
 
 const canOpenSaveDialog = computed(() => !!selectedGroupId.value && selectedLayerFilter.value.length > 0)
-const canSyncNow = computed(() => {
-  const dsId = String(currentDataset.value?.datasetId || "")
-  return !!dsId && !!selectedGroupId.value && selectedLayerFilter.value.length > 0 && !syncingNow.value
-})
-
-function openFileImport() {
-  if (!ensureUnlocked("导入文件")) {
-    return
-  }
-  if (!selectedGroupId.value) {
-    const dsId = String(currentDataset.value?.datasetId || "local")
-    const openedAt = Date.now()
-    const groupId = buildScopedGroupId("eoapi", dsId, openedAt)
-    mapWork.ensureGroupLayer(groupId, "本次导入")
-    refreshSessions()
-    selectSession(groupId)
-  }
-  fileImportOpen.value = true
-}
-
-async function handleFileImported(payload: { file: File; geojson: any; artifact?: any }) {
-  const map = mapWork.getMap()
-  if (!map) {
-    return
-  }
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    return
-  }
-  const file = payload.file
-  const baseName = String(file?.name || "import")
-  const datasetId = String(currentDataset.value?.datasetId || "local")
-  const openedAt = Date.now()
-  const desiredId = buildScopedLayerId("import", datasetId, openedAt, baseName)
-  const id = ensureUniqueMapLayerId(map, desiredId)
-  const layer = mapWork.addGeoJsonLayer(id, payload.geojson, { name: baseName, pid: groupId })
-  if (!layer) {
-    $message("导入失败：创建图层失败")
-    return
-  }
-  try {
-    mapWork.flyToLayer(id)
-    await mapWork.flashLayer(id, { times: 3, intervalMs: 500 })
-  } catch {
-  }
-  window.dispatchEvent(new CustomEvent("mars3d_layersChanged"))
-}
-
-function batchShowAllLayers() {
-  if (!ensureUnlocked("批量显示")) {
-    return
-  }
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    return
-  }
-  const ids: Array<string | number> = []
-  for (const layer of mapWork.getAllLayers()) {
-    if (!layer) {
-      continue
-    }
-    if (String(layer?.id) === String(groupId)) {
-      continue
-    }
-    if (String(layer?.type) === "group") {
-      continue
-    }
-    if (mapWork.isLayerUnderGroup(layer, groupId)) {
-      ids.push(layer.id)
-    }
-  }
-  mapWork.batchSetLayerShow(ids, true)
-  refreshTree()
-}
-
-function batchHideAllLayers() {
-  if (!ensureUnlocked("批量隐藏")) {
-    return
-  }
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    return
-  }
-  const ids: Array<string | number> = []
-  for (const layer of mapWork.getAllLayers()) {
-    if (!layer) {
-      continue
-    }
-    if (String(layer?.id) === String(groupId)) {
-      continue
-    }
-    if (String(layer?.type) === "group") {
-      continue
-    }
-    if (mapWork.isLayerUnderGroup(layer, groupId)) {
-      ids.push(layer.id)
-    }
-  }
-  mapWork.batchSetLayerShow(ids, false)
-  refreshTree()
-}
-
-async function syncCurrentSession() {
-  if (!ensureUnlocked("一键同步")) {
-    return
-  }
-  const dsId = String(currentDataset.value?.datasetId || "")
-  const groupId = selectedGroupId.value
-  if (!dsId || !groupId) {
-    return
-  }
-  if (!canSyncNow.value) {
-    return
-  }
-  if (!window.confirm("确认将当前目录内容同步为数据集新版本？")) {
-    return
-  }
-  const map = mapWork.getMap()
-  if (!map) {
-    return
-  }
-  syncingNow.value = true
-  try {
-    const session = sessions.value.find((item) => item.groupId === groupId)
-    const openedAt = session?.openedAt || Date.now()
-    const layerIdPrefix = getSessionLayerPrefix(openedAt, mapWork.getPersistedSession(groupId)?.layerIdPrefix, sessionLayerScope(session))
-    const snapshot = serializeWorkspace(map, { includeViewState: true, includeLayers: true, includeDrawFeatures: true, layerFilter: selectedLayerFilter.value })
-    const manifest = stripManifestScopePrefix({
-      ...snapshot,
-      layers: getSessionManifestLayers(snapshot).filter((layer: any) => String(layer?.id || "") !== groupId)
-    }, layerIdPrefix)
-    const res = await saveDatasetRevision(dsId, { message: `同步 ${formatDateTime(Date.now())}`, manifest })
-    if (!res.success) {
-      $message(res.message || "同步失败")
-      return
-    }
-    mapWork.persistSession({
-      datasetId: dsId,
-      groupId,
-      openedAt,
-      source: session?.source || "repository",
-      groupName: typeof mapWork.getLayerById(groupId)?.name === "string" ? mapWork.getLayerById(groupId)!.name : undefined,
-      layerIdPrefix,
-      manifest
-    } as any)
-    $message("同步成功：已生成新版本")
-  } finally {
-    syncingNow.value = false
-  }
-}
-
 function openSaveDialog(mode: "save" | "publish") {
   if (!canOpenSaveDialog.value) {
     return
@@ -1053,7 +873,7 @@ function formatTaskDate(date = new Date()) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, "0")
   const day = String(date.getDate()).padStart(2, "0")
-  return `${year}年${month}月${day}日`
+  return `${year}\u5e74${month}\u6708${day}\u65e5`
 }
 
 function createDefaultTaskId() {
@@ -1063,7 +883,7 @@ function createDefaultTaskId() {
 
 function loadTaskIdentity() {
   const id = localStorage.getItem(TASK_ID_STORAGE_KEY) || createDefaultTaskId()
-  const defaultTitle = `${id}｜${formatTaskDate()}`
+  const defaultTitle = `${id}\uFF5C${formatTaskDate()}`
   const title = localStorage.getItem(TASK_TITLE_STORAGE_KEY) || defaultTitle
   localStorage.setItem(TASK_ID_STORAGE_KEY, id)
   localStorage.setItem(TASK_TITLE_STORAGE_KEY, title)
@@ -1088,15 +908,23 @@ function saveTaskTitle() {
     return
   }
   const next = String(taskTitleDraft.value || "").trim()
-  currentTaskTitle.value = next || `${currentTaskId.value}｜${formatTaskDate()}`
+  currentTaskTitle.value = next || `${currentTaskId.value}\uFF5C${formatTaskDate()}`
   localStorage.setItem(TASK_TITLE_STORAGE_KEY, currentTaskTitle.value)
   taskTitleEditing.value = false
 }
 
-function cancelTaskTitleEdit() {
+function cancelTaskTitle() {
   taskTitleDraft.value = currentTaskTitle.value
   taskTitleEditing.value = false
 }
+
+const currentDatasetTitle = computed(() => {
+  const current = currentDataset.value
+  if (!current?.datasetId) {
+    return "当前导入数据集"
+  }
+  return current.name || current.datasetId
+})
 
 let teardownMapWatch: null | (() => void) = null
 let sidebarObserver: ResizeObserver | null = null
@@ -2377,7 +2205,7 @@ function refreshTree() {
       filter: (layer: any) => !!layer?.name && filter(layer),
       forEach: function (item: any, layer: any) {
         item.key = String(item.id)
-        item.title = item.name || `未命名(${layer?.type || "layer"})`
+        item.title = item.name || `\u672a\u547d\u540d(${layer?.type || "layer"})`
         item.hasZIndex = !!layer?.hasZIndex
         item.hasOpacity = !!layer?.hasOpacity
         item._tags = normalizeTags(layer?.tags ?? layer?.options?.tags ?? layer?.attr?.tags)
@@ -2402,20 +2230,9 @@ function refreshTree() {
     if (!tree.length) {
       return []
     }
-    const title = `导入：${datasetDisplayName(session.datasetId, session.groupName)}`
-    return [{
-      id: `__task_import_${groupId}`,
-      key: `__task_import_${groupId}`,
-      title,
-      name: title,
-      group: true,
-      open: true,
-      disabled: true,
-      disableCheckbox: true,
-      children: tree
-    }]
+    const title = `\u5bfc\u5165\uff1a${datasetDisplayName(session.datasetId, session.groupName)}`
+    return [{ id: `__task_import_${groupId}`, key: `__task_import_${groupId}`, title, name: title, group: true, open: true, disabled: true, disableCheckbox: true, children: tree }]
   })
-
   const systemTree = enableGroupDrag(buildTree((layer) => {
     if (!systemLayerSnapshot?.has(String(layer?.id))) {
       return false
@@ -2429,17 +2246,15 @@ function refreshTree() {
   }))
   const aggregateTree: any[] = []
   if (importedNodes.length) {
-    aggregateTree.push({ id: "__task_import_root__", key: "__task_import_root__", title: "导入图层", name: "导入图层", group: true, open: true, disabled: true, disableCheckbox: true, children: importedNodes })
+    aggregateTree.push({ id: "__task_import_root__", key: "__task_import_root__", title: "\u5bfc\u5165\u56fe\u5c42", name: "\u5bfc\u5165\u56fe\u5c42", group: true, open: true, disabled: true, disableCheckbox: true, children: importedNodes })
   }
   if (systemTree.length) {
-    aggregateTree.push({ id: "__task_system_root__", key: "__task_system_root__", title: "系统图层", name: "系统图层", group: true, open: true, disabled: true, disableCheckbox: true, children: systemTree })
+    aggregateTree.push({ id: "__task_system_root__", key: "__task_system_root__", title: "\u7cfb\u7edf\u56fe\u5c42", name: "\u7cfb\u7edf\u56fe\u5c42", group: true, open: true, disabled: true, disableCheckbox: true, children: systemTree })
   }
-
   fullTree.value = aggregateTree
   treeData.value = aggregateTree
   opacityValue.value = opacityMap
   layerCount.value = count
-
   checkedKeys.value = showIds
   const aliveKeys = collectTreeKeys(aggregateTree)
   if (expandedSessionId.value !== "__aggregate__") {
@@ -2449,6 +2264,76 @@ function refreshTree() {
     expandedKeys.value = expandedKeys.value.map(String).filter((id) => aliveKeys.has(id))
   }
   defaultExpandedKeys.value = expandedKeys.value.slice()
+  if (!(globalThis as any).__mars3dLegacyCurrentTaskTree) {
+    return
+  }
+
+  if ((globalThis as any).__mars3dLegacyCurrentTaskTree) {
+  const groupId = selectedGroupId.value
+  if (!groupId) {
+    fullTree.value = []
+    treeData.value = []
+    expandedKeys.value = []
+    checkedKeys.value = []
+    selectedKeys.value = []
+    defaultExpandedKeys.value = []
+    prevExpandedKeys.value = null
+    expandedSessionId.value = ""
+    opacityValue.value = {}
+    layerCount.value = 0
+    return
+  }
+
+  const showIds: string[] = []
+  const openIds: string[] = []
+  const opacityMap: Record<string, number> = {}
+  let count = 0
+
+  const result = mapWork.getLayrsTree({
+    basemaps: false,
+    filter: function (layer: any) {
+      if (!layer?.name) {
+        return false
+      }
+      return mapWork.isLayerUnderGroup(layer, groupId)
+    },
+    forEach: function (item: any, layer: any) {
+      item.key = String(item.id)
+      item.title = item.name || `未命名(${layer?.type || "layer"})`
+      item.hasZIndex = !!layer?.hasZIndex
+      item.hasOpacity = !!layer?.hasOpacity
+      item._tags = normalizeTags(layer?.tags ?? layer?.options?.tags ?? layer?.attr?.tags)
+      if (!item.group) {
+        count += 1
+      }
+
+      opacityMap[String(item.id)] = layer?.opacity ?? 1
+      if (item.show) {
+        showIds.push(String(item.id))
+      }
+      if (item.group && item.open !== false) {
+        openIds.push(String(item.id))
+      }
+    }
+  })
+
+  const tree = Array.isArray(result?.tree) ? result.tree : []
+  const orderedTree = enableGroupDrag(applyDirOrderForTree(tree, groupId))
+  fullTree.value = orderedTree
+  treeData.value = orderedTree
+  opacityValue.value = opacityMap
+  layerCount.value = count
+
+  checkedKeys.value = showIds
+  const aliveKeys = collectTreeKeys(orderedTree)
+  if (expandedSessionId.value !== String(groupId)) {
+    expandedKeys.value = openIds.filter((id) => aliveKeys.has(id))
+    expandedSessionId.value = String(groupId)
+  } else {
+    expandedKeys.value = expandedKeys.value.map(String).filter((id) => aliveKeys.has(id))
+  }
+  defaultExpandedKeys.value = expandedKeys.value.slice()
+  }
 }
 
 function collectTreeKeys(nodes: any[]): Set<string> {
@@ -2795,174 +2680,6 @@ const groupOptions = computed(() => {
   }
   return opts
 })
-
-let quickDrawLayer: any | null = null
-const quickCreateOpen = ref(false)
-const quickCreateGraphic = ref<any | null>(null)
-const quickCreateName = ref("")
-const quickCreatePid = ref<string>("")
-
-function ensureQuickDrawLayer() {
-  const map = mapWork.getMap()
-  if (!map) {
-    return null
-  }
-  if (quickDrawLayer) {
-    return quickDrawLayer
-  }
-  try {
-    quickDrawLayer = new (mars3d as any).layer.GraphicLayer({
-      id: `__current_task_quick_draw_${Date.now()}`,
-      name: "框选临时",
-      show: true
-    })
-    map.addLayer(quickDrawLayer)
-    return quickDrawLayer
-  } catch {
-    return null
-  }
-}
-
-function defaultQuickCreatePid(): string {
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    return ""
-  }
-  const picked = Array.isArray(selectedKeys.value) ? selectedKeys.value[0] : ""
-  if (!picked) {
-    return String(groupId)
-  }
-  const find = (nodes: any[]): any | null => {
-    for (const n of nodes) {
-      if (!n) {
-        continue
-      }
-      if (String(n.key) === String(picked)) {
-        return n
-      }
-      const hit = Array.isArray(n.children) ? find(n.children) : null
-      if (hit) {
-        return hit
-      }
-    }
-    return null
-  }
-  const node = find(fullTree.value)
-  if (node?.group) {
-    return String(node.key)
-  }
-  return String(groupId)
-}
-
-function startQuickCreate(type: "rectangle" | "polygon") {
-  if (!ensureUnlocked("框选新建")) {
-    return
-  }
-  const map = mapWork.getMap()
-  if (!map) {
-    return
-  }
-  const layer = ensureQuickDrawLayer()
-  if (!layer) {
-    $message("框选能力不可用")
-    return
-  }
-  try {
-    layer.clear?.()
-  } catch {
-  }
-  try {
-    layer.startDraw({
-      type,
-      style: {
-        fill: true,
-        color: "rgba(255,255,0,0.2)",
-        outline: true,
-        outlineWidth: 2,
-        outlineColor: "rgba(255,255,0,1)"
-      },
-      success: function (graphic: any) {
-        quickCreateGraphic.value = graphic
-        quickCreateName.value = `范围-${new Date().toLocaleString()}`
-        quickCreatePid.value = defaultQuickCreatePid()
-        quickCreateOpen.value = true
-      }
-    })
-  } catch {
-    $message("框选失败")
-  }
-}
-
-function cancelQuickCreate() {
-  quickCreateOpen.value = false
-  const g = quickCreateGraphic.value
-  quickCreateGraphic.value = null
-  try {
-    quickDrawLayer?.removeGraphic?.(g)
-  } catch {
-  }
-  try {
-    quickDrawLayer?.remove?.(g)
-  } catch {
-  }
-  try {
-    quickDrawLayer?.clear?.()
-  } catch {
-  }
-}
-
-function confirmQuickCreate(fly: boolean) {
-  if (!ensureUnlocked("保存框选内容")) {
-    cancelQuickCreate()
-    return
-  }
-  const groupId = selectedGroupId.value
-  if (!groupId) {
-    cancelQuickCreate()
-    return
-  }
-  const name = String(quickCreateName.value || "").trim()
-  if (!name) {
-    $message("请输入名称")
-    return
-  }
-  const g = quickCreateGraphic.value
-  if (!g) {
-    cancelQuickCreate()
-    return
-  }
-  const id = `task_quick_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  const pid = quickCreatePid.value || groupId
-  const layer = mapWork.createGraphicLayer({ id, name, pid })
-  if (!layer) {
-    $message("保存失败")
-    cancelQuickCreate()
-    return
-  }
-  try {
-    quickDrawLayer?.removeGraphic?.(g)
-  } catch {
-  }
-  try {
-    layer.addGraphic?.(g)
-  } catch {
-    $message("保存失败")
-    cancelQuickCreate()
-    return
-  }
-  quickCreateOpen.value = false
-  quickCreateGraphic.value = null
-  try {
-    quickDrawLayer?.clear?.()
-  } catch {
-  }
-  refreshSessions()
-  refreshTree()
-  if (fly) {
-    mapWork.flyToLayer(id)
-    mapWork.flashLayer(id, { times: 2, intervalMs: 160 })
-  }
-}
 
 const createGroupDialogOpen = ref(false)
 const createGroupName = ref("")

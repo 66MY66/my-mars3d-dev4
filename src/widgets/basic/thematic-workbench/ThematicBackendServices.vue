@@ -2,7 +2,7 @@
   <details class="backend-services" @toggle="openServices">
     <summary>高级服务 · 数据生产与诊断</summary>
     <section aria-label="专题后端连接">
-      <div class="actions"><button type="button" :disabled="busy || !active" @click="check"><mars-icon icon="refresh" :width="16" />检查服务连接</button><a href="http://192.168.10.15:5954/" target="_blank" rel="noopener noreferrer">数据目录</a></div>
+      <div class="actions"><button type="button" :disabled="busy || !active" @click="check"><mars-icon icon="refresh" :width="16" />检查服务连接</button><a href="/api/thematic/catalog-health/" target="_blank" rel="noopener noreferrer">数据目录</a></div>
       <dl v-if="services.length" class="service-list"><template v-for="service in services" :key="service.name"><dt>{{ service.name }}</dt><dd :class="service.ok ? 'success' : 'error'">{{ service.ok ? '可达' : '未连接' }} · {{ service.detail }}</dd></template></dl>
       <div v-if="surfaces.length" class="asset-links"><a v-for="surface in surfaces" :key="surface.href" :href="surface.href" target="_blank" rel="noopener noreferrer">{{ surface.name }} · 后端三维页</a></div>
       <button v-if="cogItem" type="button" :disabled="busy || !active" @click="checkCog"><mars-icon icon="check" :width="16" />验证当前数值资产 COG 接口</button>
@@ -16,7 +16,8 @@
         <button type="button" :disabled="busy || !active || !tokenInput" @click="authorize"><mars-icon icon="key" :width="16" />验证令牌</button>
       </template>
       <template v-else>
-        <div class="actions"><strong class="success">已授权 · 本次页面会话</strong><button type="button" :disabled="busy" @click="disconnect"><mars-icon icon="close" :width="16" />断开授权</button></div>
+        <div class="actions"><strong class="success">已填写凭据 · 权限由后台校验</strong><button type="button" :disabled="busy" @click="disconnect"><mars-icon icon="close" :width="16" />断开授权</button></div>
+        <CuiCartographyServices :key="token" :token="token" :active="active" />
         <ul class="flow-status"><li v-for="entry in definitions.filter(item => item.id !== 'result_flow')" :key="entry.id"><strong>{{ flowName(entry.id) }}</strong><span :class="entry.error ? 'error' : 'success'">{{ entry.error || '已读取定义 · 执行权限由后台校验' }}</span></li></ul>
         <label>后台流程<select v-model="flowId" aria-label="Windmill流程" :disabled="busy"><option v-for="flow in thematicFlows.filter(item => item.id !== 'result_flow')" :key="flow.id" :value="flow.id">{{ flow.name }}</option></select></label>
         <p v-if="definition" class="muted">{{ definition.summary }}</p>
@@ -47,6 +48,7 @@
         <label>成果条目<select v-model="resultId" aria-label="后台成果条目" :disabled="busy"><option v-for="item in resultItems" :key="item.id" :value="item.id">{{ item.properties.title || item.id }}</option></select></label>
         <p v-if="resultItem" class="warning">{{ resultNotice }} 不自动替代当前图件的正式业务数据。</p>
         <div class="asset-links"><a v-for="asset in resultAssets" :key="asset.key" :href="asset.href" target="_blank" rel="noopener noreferrer">{{ asset.name }}</a></div>
+        <button v-if="openMap && selectedMapRoot" type="button" :disabled="busy || !active" @click="openSelectedMap">在地图中打开成果</button>
         <button v-if="jsonAsset" type="button" :disabled="busy" @click="readResult"><mars-icon icon="notes" :width="16" />读取成果原始 JSON</button>
         <details v-if="resultJson !== null" open><summary>后台成果原始内容</summary><pre>{{ JSON.stringify(resultJson, null, 2) }}</pre></details>
       </template>
@@ -58,17 +60,19 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
+import { loadPublishedMap, mapRootId, type VerifiedPublishedMap } from "./result-map-publication"
 import type { RectInfo } from "./map"
 import type { RemoteItem } from "./remote-cartography-source"
 import { listRemoteCollections } from "./remote-cartography-source"
 import { thematicFlows, flowWrites, type ThematicFlowId } from "./thematic-services"
 import { loginThematicFlow, inspectThematicFlows, runThematicFlow, getThematicJob, checkThematicServices, queryBackendResults, readBackendResult, backendAssetUrl, checkCogAsset } from "./thematic-backend"
+import CuiCartographyServices from "./CuiCartographyServices.vue"
 import FlowParameterFields from "./FlowParameterFields.vue"
 import { structuredFlowSchema, validateFlowParameters } from "./flow-parameters"
 import { downloadBlob } from "./export-media"
 import { flowOutcome } from "./flow-outcome"
 
-const props = defineProps<{ active: boolean; bounds: RectInfo | null; items: RemoteItem[] }>()
+const props = defineProps<{ active: boolean; bounds: RectInfo | null; items: RemoteItem[]; openMap?(map: VerifiedPublishedMap): Promise<void> }>()
 const emit = defineEmits<{ "refresh-results": [] }>()
 const busy = ref(false); const error = ref(""); const token = ref(""); const tokenInput = ref(""); const email = ref(""); const password = ref("")
 const services = shallowRef<Awaited<ReturnType<typeof checkThematicServices>>>([])
@@ -95,6 +99,20 @@ function args() {
 }
 const writes = computed(() => { try { return flowWrites(flowId.value, args()) } catch { return true } })
 const resultItem = computed(() => resultItems.value.find(item => item.id === resultId.value))
+const selectedMapRoot = computed(() => {
+  const item = resultItem.value
+  const view = item?.properties["cartography:map_view"]
+  if (item?.collection !== "thematic-map" || !Array.isArray(view?.layers) || !view.layers.every((layer: any) => Array.isArray(layer?.parts))) { return "" }
+  return mapRootId(view)
+})
+function openSelectedMap() {
+  return perform(async signal => {
+    if (!props.openMap || !selectedMapRoot.value) { return }
+    const map = await loadPublishedMap(selectedMapRoot.value, resultItem.value?.properties["cartography:map_sha256"], signal)
+    signal.throwIfAborted()
+    await props.openMap(map)
+  })
+}
 const jsonAsset = computed(() => resultAssets.value.find(asset => /\.(geojson|json)$/i.test(new URL(asset.href).pathname))?.key)
 const resultAssets = computed(() => resultItem.value
 ? Object.entries(resultItem.value.assets).flatMap(([key, asset]) => {
@@ -142,7 +160,6 @@ async function perform(action: (signal: AbortSignal) => Promise<void>) {
 }
 async function connect(value: string, signal: AbortSignal) {
   const result = await inspectThematicFlows(value, signal)
-  if (!result.some(entry => entry.definition)) { throw new Error("授权未通过，未连接任何流程") }
   definitions.value = result; token.value = value; tokenInput.value = ""
 }
 function login() { return perform(async signal => { try { await connect(await loginThematicFlow(email.value, password.value, signal), signal) } finally { password.value = "" } }) }
@@ -152,7 +169,7 @@ function check() { return perform(async signal => { services.value = await check
 function checkCog() { return perform(async signal => { if (cogItem.value) { const result = await checkCogAsset(cogItem.value, "data", signal); cogStatus.value = `COG TileJSON 已验证 · 层级 ${result.minzoom}—${result.maxzoom} · 原始范围 ${result.bounds?.join(" / ")}` } }) }
 function submit() {
  return perform(async signal => {
-  if (flowId.value === "result_flow") { throw new Error("专题图发布已由目标平台接管，不再通过此流程提交") }
+  if (flowId.value === "result_flow") { throw new Error("请在“检查与发布”中选择“汇交到专题图目录”") }
   const value = args()
   if (submissionUnknown.value) { throw new Error("上次提交结果不确定，须先核对后台任务") }
   if (!definition.value?.schema) { throw new Error("未取得后台参数契约") }
@@ -165,7 +182,7 @@ function submit() {
   try { jobId.value = await runThematicFlow(token.value, flowId.value, value, writeConfirmed.value, signal) } catch (err) { submissionUnknown.value = true; jobState.value = "提交未确认，请先核对后台任务，勿直接重复提交"; throw err }
   receipts.value = [{ id: jobId.value, flow: flowId.value, acceptedAt: new Date().toISOString(), state: "accepted" }, ...receipts.value].slice(0, 30)
   jobState.value = "后台已接收，尚未完成；请检查任务状态"; writeConfirmed.value = false; autoRefresh.value = true
-}) 
+})
 }
 function refreshJob() {
  return perform(async signal => {
@@ -177,7 +194,7 @@ function refreshJob() {
     if (job.state === "succeeded") { const outcome = flowOutcome(receipt?.flow || flowId.value, job.result); jobState.value = outcome.label; resultAvailable.value = outcome.refresh; if (receipt) { receipt.state = outcome.state } }
     if (job.state !== "running") { autoRefresh.value = false; clearTimeout(pollTimer) }
   } catch (err) { autoRefresh.value = false; clearTimeout(pollTimer); throw err }
-}) 
+})
 }
 function queryResults() { return perform(async signal => { const result = await queryBackendResults(resultCollection.value, signal); resultItems.value = result.items; resultId.value = result.items[0]?.id || ""; resultToken.value = result.nextToken; resultMessage.value = `读取 ${result.items.length} 条后台记录${result.hasMore ? "；还有后续记录，当前不是完整清单" : ""}` }) }
 function moreResults() {

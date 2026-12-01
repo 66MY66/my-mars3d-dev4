@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { readDbtDocument, dbtTemplates, type DbtDocument, type DbtTemplateId } from "./dbt116-standard"
 import { bindBackendDocument, backendDocumentIssue } from "./backend-document-binding"
 import { searchStacPage, refreshRemoteItem, remoteProxyUrl, type RemoteItem } from "./remote-cartography-source"
@@ -36,7 +37,7 @@ export async function loadBackendStandardDocument(candidate: RemoteItem, id: Dbt
   if (approval?.status !== "approved" || [approval.id, approval.reviewer, approval.authority].some(v => typeof v !== "string" || !v.trim()) || typeof approval.reviewedAt !== "string" || !/(Z|[+-]\d\d:\d\d)$/.test(approval.reviewedAt) || !Number.isFinite(Date.parse(approval.reviewedAt))) { throw new Error("缺少后台审核机构、审核人、审核记录及带时区审核时间") }
   if (raw.document?.usage !== "operational" || raw.document.backendDocument || raw.document.layers?.some((layer: any) => layer.onlineSource || layer.sourceGrid || layer.sourceReference)) { throw new Error("后台包必须交付正式业务数据，不能把现有参考图层改写用途后送审") }
   if (raw.document.layers?.some((layer: any) => layer.grid)) { throw new Error("审核协议 v1 需要矢量统计单元或后台图像资产；原值栅格须另接正式 COG 与统计契约，不能静默跳过地图叠加") }
-  const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(raw.document)))), b => b.toString(16).padStart(2, "0")).join("")
+  const sha = Array.from(new Uint8Array(await sha256Bytes(new TextEncoder().encode(JSON.stringify(raw.document)))), b => b.toString(16).padStart(2, "0")).join("")
   if (sha !== raw.documentSha256 || sha !== item.properties["cartography:document_sha256"]) { throw new Error("后台文档、目录与审核数据指纹不一致") }
   const doc = readDbtDocument(raw.document)
   if (!doc.classification) { throw new Error("后台图件缺少专题实例及空间范围代码") }

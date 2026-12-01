@@ -12,6 +12,18 @@ async function open() {
   ;(wrapper.element as HTMLDetailsElement).open = true; await wrapper.trigger("toggle"); await flushPromises()
 }
 describe("complete backend asset selection", () => {
+  it("combines the date interval, collection and selected bounds in the STAC request", async () => {
+    await open()
+    await wrapper.get('[aria-label="后端图层数据集"]').setValue(item.collection)
+    const dates = wrapper.findAll('input[type="date"]')
+    await dates[0].setValue("2020-01-01")
+    await dates[1].setValue("2026-12-31")
+    await wrapper.findAll("button").find(button => button.text() === "查询图层")!.trigger("click")
+    await flushPromises()
+    expect(JSON.parse(fetcher.mock.lastCall![1].body)).toEqual({
+      limit: 50, collections: [item.collection], bbox: [103, 35, 105, 37], datetime: "2020-01-01T00:00:00Z/2026-12-31T23:59:59.999Z"
+    })
+  })
   it("opens the requested business input directly and reads the catalog only once", async () => {
     wrapper = mount(BackendLayerPicker, { props: { bounds: scope, active: true, busy: false, requirements: [{ key: "business", label: "人口与烈度统计单元", role: "business", group: "required", adapter: "business-vector", note: "" }] }, global: { stubs: { "mars-icon": true } } })
     ;(wrapper.vm as any).open("business"); await flushPromises()
@@ -40,7 +52,7 @@ describe("complete backend asset selection", () => {
   })
   it("keeps the exact scope and dataset on continuation requests", async () => {
     await open(); await wrapper.get('[aria-label="后端图层数据集"]').setValue(item.collection)
-    fetcher.mockResolvedValueOnce(response({ type: "FeatureCollection", features: [item], links: [{ rel: "next", method: "POST", href: "http://192.168.10.15:5951/search", body: { token: "page2" } }] }))
+    fetcher.mockResolvedValueOnce(response({ collections: [{ id: item.collection }] })).mockResolvedValueOnce(response({ type: "FeatureCollection", features: [item], links: [{ rel: "next", method: "POST", href: "http://192.168.10.15:5951/search", body: { token: "page2" } }] }))
     await wrapper.findAll("button").find(button => button.text() === "查询图层")!.trigger("click"); await flushPromises()
     await wrapper.findAll("button").find(button => button.text() === "继续读取")!.trigger("click"); await flushPromises()
     expect(JSON.parse(fetcher.mock.lastCall![1].body)).toEqual({ limit: 50, collections: [item.collection], bbox: [103, 35, 105, 37], token: "page2" })

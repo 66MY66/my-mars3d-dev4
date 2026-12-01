@@ -232,8 +232,9 @@ import { onDatasetSync } from "../dataset-repository/services/dataset-sync"
 import { MAX_LAYERS } from "../dataset-repository/services/layer-constraints"
 import { applyDefaultRasterStyleOptions, isImageryRasterSourceType } from "../dataset-repository/services/layer-style-defaults"
 import { removePersistedSession } from "../current-task/map"
-import { buildProfiledLayerPropertySections } from "./layer-property-details"
+import { buildLayerPropertySections, buildProfiledLayerPropertySections } from "./layer-property-details"
 import { getLayerDisplayName } from "./layer-display-name"
+import { buildLayerCatalogTree, isVirtualCatalogNode } from "./layer-catalog-view"
 
 const { activate, disable, updateWidget, currentWidget } = useWidget()
 useLifecycle(mapWork)
@@ -270,12 +271,18 @@ const dialogPosition = computed(() => {
   return { top: 0, left: 0, bottom: 0 }
 })
 
+/** 按地图上已经加载的图层重画列表，包含仍在地图上的导入分组。不向数据集服务重新下载或导入。 */
 function handleRefreshTree() {
+  keyword.value = ""
+  prevExpandedKeys.value = null
   layerDialogRef.value?.resetLayoutToDefault?.()
-  clearSiblingOrderState()
-  restoreBaselineLayerOrder()
+  if (baselineSiblingOrder) {
+    writeSiblingOrderState(cloneSiblingOrder(baselineSiblingOrder))
+  } else {
+    clearSiblingOrderState()
+  }
   initTree()
-  $message("图层顺序已恢复")
+  $message("已按当前地图图层刷新列表，并恢复默认顺序和弹窗尺寸")
 }
 
 /** 从数据集仓库详情「打开图层管理」进入时，关闭后回到对应详情页 */
@@ -305,7 +312,8 @@ const LAYER_DRAG_LONG_PRESS_MS = 420
 const LAYER_DRAG_MOVE_THRESHOLD = 6
 const VIRTUAL_ROOT_IDS = new Set(["__import_root__", "__result_root__", "__system_root__"])
 
-let baselineLayerZIndex: Record<string, number> | null = null
+/** 打开弹窗后第一次画出的目录行顺序，刷新时按它恢复。 */
+let baselineSiblingOrder: SiblingOrderState | null = null
 const layerDragSourceKey = ref<string | null>(null)
 const layerDropTargetKey = ref<string | null>(null)
 const layerDropBefore = ref(true)
@@ -319,17 +327,6 @@ type LayerDragSession = {
 }
 
 let layerDragSession: LayerDragSession | null = null
-
-function captureBaselineLayerOrder() {
-  baselineLayerZIndex = mapWork.snapshotLayerZIndex()
-}
-
-function restoreBaselineLayerOrder() {
-  if (!baselineLayerZIndex) {
-    return
-  }
-  mapWork.restoreLayerZIndex(baselineLayerZIndex)
-}
 
 function readSiblingOrderState(): SiblingOrderState {
   try {
@@ -356,6 +353,31 @@ function clearSiblingOrderState() {
     localStorage.removeItem(STORAGE_KEY_SIBLING_ORDER)
   } catch {
   }
+}
+
+function cloneSiblingOrder(state: SiblingOrderState): SiblingOrderState {
+  const next: SiblingOrderState = {}
+  Object.entries(state).forEach(([key, ids]) => {
+    next[key] = [...ids]
+  })
+  return next
+}
+
+function snapshotVisibleSiblingOrder(nodes: any[]): SiblingOrderState {
+  const state: SiblingOrderState = {}
+  const walk = (list: any[]) => {
+    list.forEach((node) => {
+      const children = Array.isArray(node?.children) ? node.children : []
+      if (!children.length) {
+        return
+      }
+      const parentKey = normalizeKey(node.key ?? node.id)
+      state[parentKey] = children.map((child) => normalizeKey(child.key ?? child.id))
+      walk(children)
+    })
+  }
+  walk(Array.isArray(nodes) ? nodes : [])
+  return state
 }
 
 function reorderSiblingKeys(keys: string[], dragKey: string, dropKey: string, insertBefore: boolean): string[] {
@@ -525,21 +547,6 @@ function getReorderContext(node: any): { parent: any; siblings: any[]; index: nu
   return { parent, siblings, index }
 }
 
-function exchangeLayerOrder(a: any, b: any) {
-  if (!a?.id || !b?.id) {
-    return false
-  }
-  if (a.hasZIndex || b.hasZIndex) {
-    return mapWork.exchangeLayer(a.id, b.id)
-  }
-  const layerA: any = mapWork.getLayerById(a.id)
-  const layerB: any = mapWork.getLayerById(b.id)
-  if (layerA && layerB && typeof layerA.zIndex === "number" && typeof layerB.zIndex === "number") {
-    return mapWork.exchangeLayer(a.id, b.id)
-  }
-  return true
-}
-
 function reorderLayerNodes(dragNode: any, dropNode: any, insertBefore: boolean) {
   const dragCtx = getReorderContext(dragNode)
   const dropCtx = getReorderContext(dropNode)
@@ -549,38 +556,21 @@ function reorderLayerNodes(dragNode: any, dropNode: any, insertBefore: boolean) 
   if (normalizeKey(dragCtx.parent.key) !== normalizeKey(dropCtx.parent.key)) {
     return false
   }
-
-  let targetIndex = dropCtx.index
-  if (!insertBefore) {
-    targetIndex += 1
-  }
-  if (targetIndex > dragCtx.index) {
-    targetIndex -= 1
-  }
-
-  let currentIndex = dragCtx.index
-  const siblings = dragCtx.siblings
-  while (currentIndex < targetIndex) {
-    if (!exchangeLayerOrder(siblings[currentIndex], siblings[currentIndex + 1])) {
-      return false
-    }
-    currentIndex += 1
-  }
-  while (currentIndex > targetIndex) {
-    if (!exchangeLayerOrder(siblings[currentIndex], siblings[currentIndex - 1])) {
-      return false
-    }
-    currentIndex -= 1
+  if (normalizeKey(dragNode.key) === normalizeKey(dropNode.key)) {
+    return false
   }
 
   const parentKey = normalizeKey(dragCtx.parent.key ?? dragCtx.parent.id)
-  const siblingKeys = siblings.map((item) => normalizeKey(item.key))
+  const siblingKeys = dragCtx.siblings.map((item) => normalizeKey(item.key))
   const nextKeys = reorderSiblingKeys(
     siblingKeys,
     normalizeKey(dragNode.key),
     normalizeKey(dropNode.key),
     insertBefore
   )
+  if (nextKeys.join("|") === siblingKeys.join("|")) {
+    return false
+  }
   const orderState = readSiblingOrderState()
   orderState[parentKey] = nextKeys
   writeSiblingOrderState(orderState)
@@ -600,6 +590,48 @@ function reorderLayerNodes(dragNode: any, dropNode: any, insertBefore: boolean) 
   parent.children = children
   mapWork.syncLayerZIndexByIds(nextKeys)
   return true
+}
+
+function moveLayerWithinParent(node: any, command: string) {
+  const nodeKey = treeNodeLayerKey(node) || normalizeKey(node?.key ?? node?.id)
+  const source = findTreeNodeByKey(fullTree.value, nodeKey) || node
+  const ctx = getReorderContext(source)
+  if (!ctx || ctx.siblings.length < 2) {
+    return
+  }
+  let dropNode: any = null
+  let insertBefore = true
+  if (command === "1") {
+    if (ctx.index === 0) {
+      return
+    }
+    dropNode = ctx.siblings[0]
+    insertBefore = true
+  } else if (command === "2") {
+    if (ctx.index === 0) {
+      return
+    }
+    dropNode = ctx.siblings[ctx.index - 1]
+    insertBefore = true
+  } else if (command === "3") {
+    if (ctx.index >= ctx.siblings.length - 1) {
+      return
+    }
+    dropNode = ctx.siblings[ctx.index + 1]
+    insertBefore = false
+  } else if (command === "4") {
+    if (ctx.index >= ctx.siblings.length - 1) {
+      return
+    }
+    dropNode = ctx.siblings[ctx.siblings.length - 1]
+    insertBefore = false
+  }
+  if (!dropNode) {
+    return
+  }
+  if (reorderLayerNodes(source, dropNode, insertBefore)) {
+    refreshTreeAfterReorder()
+  }
 }
 
 function refreshTreeAfterReorder() {
@@ -1064,7 +1096,8 @@ const metaFields = [
 const structuredMetadataSections = computed(() => {
   const sections = currentLayerProps.value?.detailSections
   if (!Array.isArray(sections)) {
-    return buildProfiledLayerPropertySections(currentLayerProps.value)
+    const profiled = buildProfiledLayerPropertySections(currentLayerProps.value)
+    return profiled.length ? profiled : buildLayerPropertySections(currentLayerProps.value)
   }
 
   return sections
@@ -1582,7 +1615,7 @@ function isGroupLayer(layer: any): boolean {
   return type === "group"
 }
 
-// 应用显隐状态到图层（不触发飞到）
+// 应用显隐状态，并在首次恢复时定位关联 Widget 图层
 function applyCheckedToLayers(checkedIds: string[]) {
   let initialLocated = false
   checkedIds.forEach((id) => {
@@ -1682,6 +1715,7 @@ currentWidget.onUpdate(() => {
   opacityValue.value = {}
   rasterStyleValue.value = {}
   vectorStyleValue.value = {}
+  baselineSiblingOrder = null
 
   initTree()
   nextTick(() => {
@@ -1802,12 +1836,16 @@ function initTree() {
   // 性能优化：一次性赋值透明度数据，只触发一次响应式更新
   opacityValue.value = opacityMap
 
-  // 赋予树控件
-  const wrappedTree = wrapTreeByOutcome(result.tree)
-  applySiblingOrderStateToTree(wrappedTree)
-  syncTreeLayerOrder(wrappedTree)
-  fullTree.value = wrappedTree
-  treeData.value = wrappedTree
+  // 目录生成后再套用同级顺序，才能对上列表里看到的父级。
+  const orderedTree = wrapTreeByOutcome(result.tree)
+  const catalogTree = buildLayerCatalogTree(orderedTree)
+  applySiblingOrderStateToTree(catalogTree)
+  if (!baselineSiblingOrder) {
+    baselineSiblingOrder = snapshotVisibleSiblingOrder(catalogTree)
+  }
+  syncTreeLayerOrder(catalogTree)
+  fullTree.value = catalogTree
+  treeData.value = catalogTree
 
   // 旧勾选记录只补充当前画面，不能把正在显示的图层关掉。
   // 勾选 key 同时从树节点回读，避免分组父节点把已经显示的叶子勾选丢掉。
@@ -1816,7 +1854,7 @@ function initTree() {
     layer?.hasOpacity !== undefined && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)
   )
   const fromLayers = mergeCheckedKeysWithVisibleLayers(persisted.checkedKeys, controllableLayers)
-  const fromTree = checkedKeysForLayerTree(wrappedTree, persisted.checkedKeys, (node) => {
+  const fromTree = checkedKeysForLayerTree(catalogTree, persisted.checkedKeys, (node) => {
     const layer = mapWork.getLayerById(treeNodeLayerKey(node))
     if (!layer || isGroupLayer(layer) || isBasemapLayer(layer) || isRetiredLayerMenuEntry(layer, mapWork.getLayerById)) {
       return false
@@ -1835,10 +1873,8 @@ function initTree() {
   }
   defaultExpandedKeys.value = openIds
 
-  const rootExpandKeys = wrappedTree
-    .filter((n: any) =>
-      ["__import_root__", "__result_root__", "__system_root__"].includes(normalizeKey(n.id))
-    )
+  const rootExpandKeys = catalogTree
+    .filter((n: any) => n.virtualCatalog === true || ["__import_root__", "__result_root__", "__system_root__"].includes(normalizeKey(n.id)))
     .map((n: any) => normalizeKey(n.key))
   if (rootExpandKeys.length) {
     expandedKeys.value = Array.from(new Set([...(expandedKeys.value || []), ...rootExpandKeys]))
@@ -1862,10 +1898,6 @@ function initTree() {
   if (persisted.vectorStyleValues && typeof persisted.vectorStyleValues === "object") {
     vectorStyleValue.value = persisted.vectorStyleValues
     applyVectorStyleToLayers()
-  }
-
-  if (!baselineLayerZIndex || Object.keys(baselineLayerZIndex).length === 0) {
-    captureBaselineLayerOrder()
   }
 }
 
@@ -2090,56 +2122,9 @@ const onContextMenuClick = (node: any, type: string) => {
     return
   }
 
-  const parent = node._getParent()
-  const children = parent?.children
-  const index = node._index
-
-  if (!children || typeof index !== "number") {
-    return
+  if (type === "1" || type === "2" || type === "3" || type === "4") {
+    moveLayerWithinParent(node, type)
   }
-
-  switch (type) {
-    // <a-menu-item key="1">图层置为顶层</a-menu-item>
-    case "1": {
-      let layerIndex = index
-      children[0]._index = index
-      children[index]._index = 0
-      while (layerIndex > 0) {
-        mapWork.exchangeLayer(children[index].id, children[layerIndex - 1].id)
-        layerIndex--
-      }
-      break
-    }
-    // <a-menu-item key="2">图层上移一层</a-menu-item>
-    case "2": {
-      children[index - 1]._index = index
-      children[index]._index = index - 1
-      mapWork.exchangeLayer(children[index].id, children[index - 1].id)
-
-      break
-    }
-    // <a-menu-item key="3">图层下移一层</a-menu-item>
-    case "3": {
-      children[index + 1]._index = index
-      children[index]._index = index + 1
-      mapWork.exchangeLayer(children[index].id, children[index + 1].id)
-
-      break
-    }
-    // <a-menu-item key="4">图层置为底层</a-menu-item>
-    case "4": {
-      let layerIndex = index
-      children[children.length - 1]._index = index
-      children[index]._index = children.length - 1
-      while (layerIndex < children.length - 1) {
-        mapWork.exchangeLayer(children[index].id, children[layerIndex + 1].id)
-        layerIndex++
-      }
-      break
-    }
-  }
-
-  parent.children = children.sort((a: any, b: any) => a._index - b._index)
 }
 
 function normalizeKey(v: any): string {
@@ -2203,11 +2188,11 @@ function isResultNode(node: any): boolean {
 }
 
 function canRename(node: any): boolean {
-  return isResultNode(node) && !isNodeLocked(node)
+  return !isVirtualCatalogNode(node) && isResultNode(node) && !isNodeLocked(node)
 }
 
 function canDelete(node: any): boolean {
-  return isResultNode(node) && !isNodeLocked(node)
+  return !isVirtualCatalogNode(node) && isResultNode(node) && !isNodeLocked(node)
 }
 
 function canHideGroup(node: any): boolean {
@@ -2306,7 +2291,7 @@ function showGroupLayers(node: any) {
 
 function canMove(node: any): boolean {
   const id = normalizeKey(node?.id)
-  if (!isResultNode(node)) {
+  if (isVirtualCatalogNode(node) || !isResultNode(node)) {
     return false
   }
   if (isNodeLocked(node)) {
@@ -2519,7 +2504,7 @@ function confirmRename() {
 function buildGroupOptions(nodes: any[], excludeIds: Set<string>, out: Array<{ value: string; label: string }>, skipId?: string) {
   nodes.forEach((n) => {
     const id = normalizeKey(n.id)
-    if (n.group && !excludeIds.has(id) && !n.disabled && id !== skipId) {
+    if (n.group && !isVirtualCatalogNode(n) && !excludeIds.has(id) && !n.disabled && id !== skipId) {
       out.push({ value: id, label: String(n.title || id) })
     }
     if (Array.isArray(n.children) && n.children.length) {

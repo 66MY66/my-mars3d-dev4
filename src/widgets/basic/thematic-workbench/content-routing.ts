@@ -36,7 +36,7 @@ function metricFor(field: ContentField, count: number, metadata: Record<string, 
   const labels: Record<string, string> = { population_density: "人口密度", people_per_km2: "人口密度", population: "人口数量", rain_mm: "降水量", precipitation_mm: "降水量", damage_rate: "损毁比例", pga_gal: "峰值地面加速度", mean: "背景均值", latest: "最近观测值", alice: "背景标准化指标", max_bt: "最高亮温原值", max_rate: "最大形变速率原值", slip_mm: "滑移量" }
   return { field: field.key, label: metadata.fieldLabels?.[field.key] || labels[key] || field.key, unit, total, score }
 }
-function rolesFor(group: ContentGroup): string[] {
+function rolesFor(group: ContentGroup, metadata: Record<string, any>): string[] {
   const fields = group.fields; const get = (names: string[]) => keyOf(fields, names)
   const gb = get(["GB"]); const codes = gb?.values.map(businessNumber).filter(value => value !== null) as number[] || []
   const roles: string[] = []
@@ -55,6 +55,14 @@ function rolesFor(group: ContentGroup): string[] {
   if (hazard) { roles.push("hazard-reference"); if (get(["severity"])?.values.every(value => [1, 2, 3].includes(Number(value))) && get(["status"])?.values.every(value => ["confirmed", "已核查", "已确认"].includes(String(value)))) { roles.push("hazard") } }
   const category = get(["resource_type", "category", "设施类型"])
   for (const [index, names] of [["医院", "hospital"], ["学校", "school"], ["水库", "reservoir"], ["桥梁", "bridge"], ["危险源", "hazard-source"]].entries()) { if (category?.values.some(value => names.includes(String(value)))) { roles.push(`target-${index}`) } }
+  if (get(["population", "population_density", "people_per_km2"])?.numeric === group.count) { roles.push("population") }
+  if (get(["gdp", "gdp_density", "gdp_10k_cny_per_km2", "economic_value"])?.numeric === group.count) { roles.push("economy") }
+  if (group.geometry === "polygon" && get(["building_id"])) { roles.push("building") }
+  if (hazard && get(["status"])?.present === group.count && get(["status"])?.values.every(value => ["confirmed", "已核查", "已确认"].includes(String(value)))) { roles.push("geohazard") }
+  for (const [role, names] of Object.entries({ refuge: ["refuge", "shelter", "避难所", "避难场所"], supplies: ["supplies", "物资", "物资点"], rescue: ["team", "rescue-team", "队伍", "救援队伍"] })) {
+    if (category?.values.some(value => names.includes(String(value))) && get(["status"])) { roles.push(role, "capacity") }
+  }
+  if (metadata["cartography:role"] === "capacity" && get(["capacity", "capacity_level", "seismic_design_intensity"])) { roles.push("capacity") }
   return roles
 }
 
@@ -78,7 +86,7 @@ export function inspectJsonContent(raw: any, scope?: RectInfo): ContentProfile {
     const units = rowUnit?.present === rows.length && rowUnit.values.length === 1 ? String(rowUnit.values[0]) : ""
     const metrics = fields.map(field => metricFor(field, rows.length, { ...metadata, rowUnit: units }, fields)).filter(Boolean) as ContentMetric[]
     const group: ContentGroup = { geometry, count: rows.length, fields, metrics: metrics.sort((a, b) => b.score - a.score || a.field.localeCompare(b.field)), roles: [] }
-    group.roles = rolesFor(group)
+    group.roles = rolesFor(group, metadata)
     return [group]
   })
   let bounds: RectInfo | undefined
@@ -97,6 +105,7 @@ export function inspectRasterContent(info: Record<string, any>, properties: Reco
   if (numeric && properties["result:type"] === "deformation_rate" && properties["deformation:unit"] === "mm/a") { roles.push("rate") }
   quantity = roles[0] as RemoteRasterQuantity | undefined
   const declared = properties["cartography:role"] || properties["raster:quantity"] || properties["spatial:layer_name"]
+  if (numeric && ["population", "economy", "dem"].includes(declared) && !roles.includes(declared)) { roles.push(declared); if (declared !== "dem") { quantity = declared } }
   // The legacy source has no unit tag. Its declared layer identity permits raw display only, never a Celsius conversion or anomaly claim.
   if (numeric && !quantity && ["lst", "temperature", "land_surface_temperature", "landsat_sr_lst"].includes(declared)) { roles.push("lst"); quantity = "temperature" }
   const sensor = typeof properties.platform === "string" && properties.platform.trim() && (Number.isFinite(properties.gsd) || Array.isArray(properties["eo:bands"]))

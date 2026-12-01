@@ -17,16 +17,11 @@ export function onMounted(mapInstance: mars3d.Map): void {
 }
 
 export function onUnmounted(): void {
-  clearThermalLayer()
-  map = null
-}
-
-export function clearThermalLayer(): void {
   if (map && thermalLayer) {
     map.removeLayer(thermalLayer, true)
+    thermalLayer = null
   }
-  thermalLayer = null
-  lastFrameIndex = -1
+  map = null
 }
 
 export function updateThermalLayer(frameIndex: number): void {

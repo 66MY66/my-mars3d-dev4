@@ -5,6 +5,7 @@ import vue from "@vitejs/plugin-vue"
 import eslintPlugin from "vite-plugin-eslint"
 import { mars3dPlugin } from "vite-plugin-mars3d"
 import { VitePWA } from "vite-plugin-pwa"
+import qiankun from "vite-plugin-qiankun"
 import { thematicServiceTargets, allowThematicServiceRequest } from "./src/widgets/basic/thematic-workbench/thematic-services"
 
 import { createStyleImportPlugin, AndDesignVueResolve } from "vite-plugin-style-import"
@@ -37,12 +38,18 @@ export default ({ mode }: ConfigEnv) => {
     return undefined
   })()
   const useCliHmr = typeof cliPort === "number" && cliPort > 0
+  // Qiankun is opt-in through the loaded .env configuration. Do not inherit
+  // a parent-process variable, which can unexpectedly enable its dev transform
+  // and recurse through Vite's module pipeline in the standalone app.
+  const isQiankun = ENV.VITE_QIANKUN_MODE === "true"
   const thematicReadServices = thematicServiceTargets
 
   return defineConfig({
     base: ENV.VITE_BASE_URL,
     cacheDir: path.join("node_modules", `.vite-${mode}-${cliPort || 5280}`),
     server: {
+      cors: true,
+      headers: { "Access-Control-Allow-Origin": "*" },
       host: "0.0.0.0",
       port: cliPort || 5280,
       strictPort: true,
@@ -62,8 +69,8 @@ export default ({ mode }: ConfigEnv) => {
         ...Object.fromEntries(Object.entries(thematicReadServices).map(([prefix, target]) => [prefix, {
           target,
           changeOrigin: true,
-          timeout: 20000,
-          proxyTimeout: 20000,
+          timeout: prefix.endsWith("/flow") ? 125000 : 20000,
+          proxyTimeout: prefix.endsWith("/flow") ? 125000 : 20000,
           rewrite: (url: string) => url.slice(prefix.length),
           configure(proxy) {
             proxy.on("proxyReq", req => req.removeHeader("cookie"))
@@ -75,8 +82,19 @@ export default ({ mode }: ConfigEnv) => {
               }
             })
           }
-        }])) ,
+        }])),
         // datasets-api 代理 - 数据集/成果管理、附件、发布审核（优先匹配，必须在 eoapi 之前）
+        "/api/eoapi/ws/dataset-sync": {
+          target: "http://192.168.10.15:5960",
+          changeOrigin: true,
+          ws: true,
+          rewrite: (url) => url.replace(/^\/api\/eoapi/, "")
+        },
+        "/api/eoapi/covers": {
+          target: "http://192.168.10.15:5960",
+          changeOrigin: true,
+          rewrite: (url) => url.replace(/^\/api\/eoapi/, "")
+        },
         "/api/eoapi/datasets": {
           target: "http://192.168.10.15:5960",
           changeOrigin: true,
@@ -113,12 +131,6 @@ export default ({ mode }: ConfigEnv) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/eoapi/, "")
         },
-        // TiPG 代理配置 - 房屋损毁与房屋抗震矢量数据
-        "/api/tipg": {
-          target: "http://192.168.10.15:5953",
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/tipg/, "")
-        },
         // Arrow 极速通道 - stac-arrow sidecar（二进制 IPC，绕开 JSON hydrate）
         "/api/arrow": {
           target: "http://192.168.10.15:5962",
@@ -136,11 +148,15 @@ export default ({ mode }: ConfigEnv) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/rs-products/, "")
         },
-        // 异常范围查询接口文档要求保留完整的 /api/r/anomaly_query 路径
         "/api/r/anomaly_query": {
           target: "http://192.168.10.15:6080",
           changeOrigin: true,
           rewrite: (path) => path
+        },
+        // 与 Nginx location /api/geo-anomaly-alerts 一致，路径原样转发
+        "/api/geo-anomaly-alerts": {
+          target: "http://192.168.10.15:5960",
+          changeOrigin: true
         },
         "/api/r": {
           target: "http://192.168.10.15:6080",
@@ -153,7 +169,7 @@ export default ({ mode }: ConfigEnv) => {
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/api\/titiler(?=\/|$)/, "")
         }
-      },
+      }
     },
     define: {
       "process.env": {
@@ -297,9 +313,15 @@ export default ({ mode }: ConfigEnv) => {
             const prefix = Object.keys(thematicReadServices).find(key => pathname.startsWith(`${key}/`))
             if (!prefix) { next(); return }
             if (!allowThematicServiceRequest(req.method || "GET", url, prefix)) {
-              res.statusCode = 405
+              res.statusCode = prefix.endsWith("/files") ? 403 : 405
               res.setHeader("Content-Type", "application/json; charset=utf-8")
               res.end(JSON.stringify({ detail: "Thematic service operation is not in the configured allowlist" }))
+              return
+            }
+            if (prefix.endsWith("/files") && req.method === "OPTIONS") {
+              res.setHeader("Allow", "GET, HEAD, OPTIONS")
+              res.statusCode = 204
+              res.end()
               return
             }
             next()
@@ -307,6 +329,7 @@ export default ({ mode }: ConfigEnv) => {
         }
       },
       vue(),
+      ...(isQiankun ? [qiankun("ssgx-viz", { useDevMode: true }) as any] : []),
       eslintPlugin(),
       mars3dPlugin({ useStatic: mode === "production" }) as any,
       createStyleImportPlugin({
@@ -325,7 +348,7 @@ export default ({ mode }: ConfigEnv) => {
         ]
       }),
       // VitePWA 插件配置 - Service Worker 静态资源缓存
-      VitePWA({
+      ...(!isQiankun ? [VitePWA({
         registerType: "autoUpdate",
         includeAssets: ["logo.svg", "logo.png"],
         manifest: {
@@ -357,6 +380,11 @@ export default ({ mode }: ConfigEnv) => {
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
           // 运行时缓存策略
           runtimeCaching: [
+            // 后端可原址更新数据与瓦片，不能落入下方图片 CacheFirst 规则。
+            {
+              urlPattern: /\/api\/(?:thematic|eoapi|rs-products|titiler(?:-cog)?)(?:\/|\?)/,
+              handler: "NetworkOnly"
+            },
             // Mars3D 资源 - CacheFirst
             {
               urlPattern: /data\.mars3d\.cn/,
@@ -439,7 +467,7 @@ export default ({ mode }: ConfigEnv) => {
         devOptions: {
           enabled: false
         }
-      })
+      })] : [])
     ]
   })
 }

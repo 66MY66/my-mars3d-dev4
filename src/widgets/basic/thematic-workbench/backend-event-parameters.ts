@@ -12,6 +12,10 @@ export function eventParametersAsset(item: RemoteItem): RemoteLayerAsset[] {
 }
 export function readBackendEventParameters(item: RemoteItem): BackendEventParameters {
   const original = item.properties
+  if (item.collection === "earthquake-events") {
+    const missing = [!/(?:Z|[+-]\d{2}:\d{2})$/.test(String(original.datetime || "")) && "带时区发震时间", !original["eq:magnitude_type"] && "震级类型", !original["event:source"] && "发布来源"].filter(Boolean)
+    if (missing.length) { throw new Error(`地震目录记录缺少${missing.join("、")}，请补齐后使用；原始记录可在选择器中查看`) }
+  }
   const p: Record<string, any> = { ...original, "event:epicenter": original["event:epicenter"] || original["eq:epicenter"], "event:place": original["event:place"] || original["eq:event_name"], "event:source": original["event:source"] || original["report:source"] }
   const position = p["event:epicenter"]; const time = p.datetime
   if (!eventParametersAsset(item).length || p["proj:epsg"] !== 4326 || !Array.isArray(position) || position.length !== 2 || !position.every(Number.isFinite) || Math.abs(position[0]) > 180 || Math.abs(position[1]) > 90) { throw new Error("后台震情缺少已声明 WGS84 的有效震中坐标，不使用条目覆盖框中心代替") }
@@ -21,7 +25,7 @@ export function readBackendEventParameters(item: RemoteItem): BackendEventParame
 export function readBackendEventVector(item: RemoteItem, scope: RectInfo): TemplateDocument {
   const parameters = readBackendEventParameters(item); const e = parameters.event
   if (e.longitude < scope.west || e.longitude > scope.east || e.latitude < scope.south || e.latitude > scope.north) { throw new EmptyScopedVectorError("后台震情读取正常，但真实震中位于选区外；未移动到框选中心") }
-  return { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [e.longitude, e.latitude] }, properties: { label: parameters.name, name: parameters.name, symbol: "dbt-current-epicenter", occurredAt: e.time, magnitude: e.magnitude, magnitudeType: e.magnitudeType } }], metadata: { usage: "reference", referenceOnly: true, crs: "EPSG:4326", eventParameters: parameters, source: parameters.source } }
+  return { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [e.longitude, e.latitude] }, properties: { label: parameters.name, name: parameters.name, symbol: "dbt-current-epicenter", occurredAt: e.time, magnitude: e.magnitude, magnitudeType: e.magnitudeType } }], metadata: { event_id: item.properties.event_id || item.properties["event:id"] || "", usage: "reference", referenceOnly: true, crs: "EPSG:4326", eventParameters: parameters, source: parameters.source } }
 }
 export function layerEventParameters(layers: Array<{ role: string; data: unknown; enabled?: boolean; opacity?: number }>): BackendEventParameters | undefined {
   return (layers.find(layer => layer.role === "event" && layer.enabled !== false && (layer.opacity ?? 1) > 0)?.data as TemplateDocument | undefined)?.metadata?.eventParameters

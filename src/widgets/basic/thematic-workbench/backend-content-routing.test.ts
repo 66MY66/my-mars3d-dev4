@@ -37,7 +37,7 @@ describe("backend content origin feedback", () => {
     expect(result.sources).toHaveLength(1)
     expect(result.sources[0].item.id).toBe(item.id)
     expect(result.sources[0].profile.count).toBe(1)
-    expect(fetcher.mock.calls.every(call => call[0].startsWith("/api/thematic/"))).toBe(true)
+    expect(fetcher.mock.calls.every(call => [/^\/api\/thematic\//, /^\/api\/tipg\/collections/].some(prefix => prefix.test(call[0])))).toBe(true)
     expect(fetcher.mock.calls.some(call => call[0] === "/api/thematic/files/rs-products/origin-feedback.geojson")).toBe(true)
   })
 })

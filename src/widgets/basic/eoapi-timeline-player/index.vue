@@ -227,17 +227,13 @@
             </template>
           </a-list>
           <div class="drawer-pagination">
-            <span class="drawer-pagination-info">
-              {{ drawerPage }} / {{ drawerTotalPages }} 页，共 {{ drawerFilteredItems.length }} 条
-            </span>
             <a-pagination
-              size="small"
               :current="drawerPage"
               :pageSize="drawerPageSize"
               :pageSizeOptions="['10', '20', '50']"
               :total="drawerFilteredItems.length"
               show-size-changer
-              show-less-items
+              show-quick-jumper
               @change="handleDrawerPageChange"
               @showSizeChange="handleDrawerPageChange"
             />
@@ -2058,62 +2054,7 @@ defineExpose({
   .drawer-pagination {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .drawer-pagination-info {
-    flex: 1;
-    min-width: 112px;
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-    line-height: 18px;
-    white-space: nowrap;
-  }
-
-  .drawer-pagination {
-    :deep(.ant-pagination) {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 4px;
-      margin: 0;
-    }
-
-    :deep(.ant-pagination-prev button),
-    :deep(.ant-pagination-next button) {
-      color: #C9CDD4 !important;
-    }
-
-    :deep(.ant-pagination-prev button svg),
-    :deep(.ant-pagination-next button svg) {
-      color: #C9CDD4 !important;
-    }
-
-    :deep(.ant-pagination-disabled .ant-pagination-prev button),
-    :deep(.ant-pagination-disabled .ant-pagination-next button) {
-      color: rgba(201, 205, 212, 0.35) !important;
-    }
-
-    :deep(.ant-pagination-disabled .ant-pagination-prev button svg),
-    :deep(.ant-pagination-disabled .ant-pagination-next button svg) {
-      color: rgba(201, 205, 212, 0.35) !important;
-    }
-
-    :deep(.ant-select-selector) {
-      height: 24px !important;
-      border-radius: 8px !important;
-    }
-
-    :deep(.ant-select-selection-item) {
-      color: #C9CDD4 !important;
-      line-height: 22px !important;
-    }
-
-    :deep(.ant-select-selection-item svg),
-    :deep(.ant-select-arrow) {
-      color: #C9CDD4 !important;
-    }
+    justify-content: flex-end;
   }
 
   .keyframe-editor-form {

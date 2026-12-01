@@ -3,21 +3,24 @@ import { readBusinessDocument } from "./business-map-data"
 import type { RectInfo } from "./map"
 import { backendResultKind } from "./backend-result-layers"
 import { supplementalItem, supplementalNotice, readSupplementalVector } from "./supplemental-cartography"
-import { validThematicObjectPath } from "./thematic-services"
+import { validThematicObjectPath, TIPG_ROUTE } from "./thematic-services"
 import { normalizeContentGeometry } from "./content-geometry"
 import { packageProduct } from "./package-product-catalog"
+import { declaredTipgCollection, deliveryMetadata } from "./delivery-metadata"
+import { scientificBandMapping, readDeliveredRaster } from "./delivered-raster"
+import { attachDeliveryMetadata, tipgCollectionFromUrl, mappedTipgCollection, readTipgFeatures, refreshSupplementalItem, listTipgItems, listEarthquakeItems, demItem, isDemItem, isCogAsset, readThematicJson } from "./thematic-data-catalog"
 
-export type RemoteAsset = { href: string; type?: string; title?: string; roles?: string[]; unit?: string; "proj:epsg"?: number; "proj:bbox"?: number[]; bands?: Array<{ name?: string; min?: number; max?: number }>; "raster:bands"?: Array<{ name?: string; min?: number; max?: number; statistics?: { minimum?: number; maximum?: number } }> }
+export type RemoteAsset = { href: string; type?: string; title?: string; roles?: string[]; unit?: string; "proj:epsg"?: number; "proj:bbox"?: number[]; bands?: Array<{ name?: string; min?: number; max?: number }>; "raster:bands"?: Array<{ name?: string; min?: number; max?: number; statistics?: { minimum?: number; maximum?: number } }>; [key: string]: any }
 export type RemoteItem = { type: "Feature"; id: string; collection: string; bbox: number[]; properties: Record<string, any>; assets: Record<string, RemoteAsset> }
 export type RemoteRasterQuantity = "population" | "economy" | "rate" | "temperature" | "reflectance" | "brightness"
-export type RemoteLayerAsset = { key: string; title: string; kind: "raster" | "vector"; numeric: boolean; bands: string[]; range: [number, number]; quantity?: RemoteRasterQuantity }
+export type RemoteLayerAsset = { key: string; title: string; kind: "raster" | "vector"; numeric: boolean; bands: string[]; range: [number, number]; quantity?: RemoteRasterQuantity; rasterFields?: Record<string, number> }
 export type RemoteRaster = { url: string; bounds: RectInfo; minZoom: number; maxZoom: number }
 export type RemotePoint = { longitude: number; latitude: number; value: number | null; band: string }
 export type RemoteColorInterval = [[number, number], [number, number, number, number]]
 export type RemoteRenderOptions = { band: number; minimum: number; maximum: number; colormapName?: string; colormap?: RemoteColorInterval[] }
 
-const routes = { stac: "/api/thematic/stac", tiles: "/api/thematic/tiles", files: "/api/thematic/files" }
-const origins = { stac: "http://192.168.10.15:5951", tiles: "http://192.168.10.15:5952", files: "http://192.168.10.15:9002" }
+const routes = { stac: "/api/thematic/stac", tiles: "/api/thematic/tiles", files: "/api/thematic/files", tipg: TIPG_ROUTE, cog: "/api/thematic/cog" }
+const origins = { stac: "http://192.168.10.15:5951", tiles: "http://192.168.10.15:5952", files: "http://192.168.10.15:9002", tipg: "http://192.168.10.15:5953", cog: "http://192.168.10.15:5955" }
 export const remoteCollections = [
   { id: "spatial-thematic", name: "人口、GDP、地表温度与参考矢量" },
   { id: "insar-deformation", name: "InSAR 形变速率" },
@@ -53,6 +56,8 @@ export function remoteProxyUrl(service: keyof typeof routes, href: string): stri
   if (url.origin === window.location.origin && pathname.startsWith(`${routes[service]}/`)) { pathname = pathname.slice(routes[service].length) } else if (url.origin !== origins[service]) { throw new Error("资产地址不属于已配置的数据服务，未加载外部地址") }
   if (service === "files" && !validThematicObjectPath(pathname)) { throw new Error("文件地址不是有效的 MinIO 对象路径") }
   if (service === "tiles" && !pathname.startsWith("/collections/")) { throw new Error("无效的目录瓦片地址") }
+  if (service === "tipg" && !pathname.startsWith("/collections/")) { throw new Error("无效的矢量地址") }
+  if (service === "cog" && !pathname.startsWith("/cog/")) { throw new Error("无效的 COG 地址") }
   return `${routes[service]}${pathname}${url.search}`.replace(/%7B(z|x|y)%7D/gi, "{$1}")
 }
 
@@ -63,8 +68,8 @@ async function requestJson(url: string, init: RequestInit = {}, signal?: AbortSi
   signal?.addEventListener("abort", abort, { once: true })
   const timer = setTimeout(abort, 20000)
   try {
-    // STAC 元数据/瓦片清单可走 HTTP 缓存（服务端带 ETag 时生效）；单份 buffer 读取避免 text+encode 双份内存
-    const response = await fetch(url, { ...init, signal: controller.signal, credentials: "omit" })
+    // A delivery may replace its original URL without changing the catalog ID.
+    const response = await fetch(url, { ...init, cache: "no-store", signal: controller.signal, credentials: "omit" })
     if (!response.ok) { throw new Error(`数据读取失败（HTTP ${response.status}），请核查服务、资产及内网连接`) }
     if (Number(response.headers.get("content-length")) > maxBytes) { await response.body?.cancel(); throw new Error(`数据超过 ${maxBytes / 1024 / 1024} MB，请由后端按范围裁切后返回`) }
     const buffer = await response.arrayBuffer()
@@ -97,9 +102,20 @@ export async function searchStacPage(body: Record<string, unknown>, signal?: Abo
       if (url.origin === origins.stac && url.pathname === "/search" && !url.username && !url.password && !url.search && !url.hash && link.body.token !== token) { nextToken = link.body.token }
     } catch { /* Unknown continuation links are reported, never followed to another origin. */ }
   }
+  if (link && !nextToken && (!link.method || link.method === "GET")) {
+    try {
+      const url = new URL(link.href, origins.stac); const next = url.searchParams.get("token")
+      if (url.origin === origins.stac && url.pathname === "/search" && !url.username && !url.password && !url.hash && next && next !== token && next.length <= 4096) { nextToken = next }
+    } catch { /* Unsupported pagination remains explicitly incomplete. */ }
+  }
   return { items: raw.features.map(readRemoteItem) as RemoteItem[], hasMore: !!link, nextToken }
 }
 export async function searchRemoteItems(collection: string, bounds?: RectInfo | null, signal?: AbortSignal, token?: string) {
+  if (["tipg", "earthquake-events", "terrain"].includes(collection)) {
+    let items: RemoteItem[]
+    if (collection === "tipg") { items = await listTipgItems(bounds, signal) } else if (collection === "earthquake-events") { items = await listEarthquakeItems(bounds, signal) } else { items = [await demItem(signal)].filter(item => !bounds || (item.bbox[0] < bounds.east && item.bbox[2] > bounds.west && item.bbox[1] < bounds.north && item.bbox[3] > bounds.south)) }
+    return { items, excluded: 0, hasMore: false, nextToken: undefined }
+  }
   segment(collection)
   const body: Record<string, unknown> = { collections: [collection], limit: 50 }
   if (bounds) { const b = remoteBounds([bounds.west, bounds.south, bounds.east, bounds.north]); body.bbox = [b.west, b.south, b.east, b.north] }
@@ -109,17 +125,43 @@ export async function searchRemoteItems(collection: string, bounds?: RectInfo | 
   return { items: all, excluded: 0, hasMore: result.hasMore, nextToken: result.nextToken }
 }
 export async function listRemoteCollections(signal?: AbortSignal): Promise<Array<{ id: string; name: string }>> {
-  const result = await requestJson(`${routes.stac}/collections?limit=1000`, {}, signal)
-  if (!Array.isArray(result.collections)) { throw new Error("后台数据集目录格式无效") }
-  return result.collections.map((entry: any) => { segment(entry.id); return { id: entry.id, name: String(entry.title || entry.id) } })
+  const entries = new Map<string, { id: string; name: string }>(); const seen = new Set<string>()
+  let url = `${routes.stac}/collections?limit=1000`
+  for (let page = 0; page < 30; page++) {
+    if (seen.has(url)) { throw new Error("STAC 数据集目录分页重复") }; seen.add(url)
+    const result = await requestJson(url, {}, signal)
+    if (!Array.isArray(result.collections)) { throw new Error("后台数据集目录格式无效") }
+    for (const entry of result.collections) { segment(entry.id); entries.set(entry.id, { id: entry.id, name: String(entry.title || entry.id) }) }
+    const next = result.links?.find((link: any) => link.rel === "next")
+    if (!next) { return [...entries.values()] }
+    const target = new URL(next.href, origins.stac)
+    if (target.origin !== origins.stac || target.pathname !== "/collections" || target.username || target.password || target.hash || (next.method && next.method !== "GET")) { throw new Error("STAC 数据集目录分页地址无效") }
+    url = remoteProxyUrl("stac", target.href)
+  }
+  throw new Error("STAC 数据集目录未读取完整，请缩小目录规模")
 }
 export async function refreshRemoteItem(item: RemoteItem, signal?: AbortSignal) {
+  const supplemental = await refreshSupplementalItem(item, signal)
+  if (supplemental) { return supplemental }
   const current = readRemoteItem(await requestJson(`${routes.stac}${remoteItemPath(item)}`, {}, signal))
   if (current.id !== item.id || current.collection !== item.collection) { throw new Error("目录条目身份已改变，请重新查询") }
   return current
 }
 export function remoteItemTitle(item: RemoteItem) { return String(item.properties.title || item.id) }
+export function isTestSpatialItem(item: RemoteItem): boolean {
+  const name = String(item.properties["spatial:layer_name"] || item.id)
+  return /^(?:SP-|public\.rs_)?spatial_test_[0-9a-f]+$/i.test(name)
+}
+
 export function remoteItemNotice(item: RemoteItem) {
+  if (isTestSpatialItem(item)) { return "空间化流程测试数据，不参与业务专题自动选图。" }
+  const descriptions = Object.values(item.assets).map(asset => deliveryMetadata({}, item.properties, asset))
+  const declaredLos = descriptions.find(metadata => metadata.losUnit === "mm" && metadata.losConvention === "toward_positive" && metadata.acquisitionPair)
+  if (declaredLos) { return `后台已声明 LOS 位移单位 mm、朝向卫星为正及成像对；相干性与参考点按交付资料核对。${declaredLos.sourceType ? `来源类型：${declaredLos.sourceType}。` : ""}` }
+  const declaredThermal = descriptions.find(metadata => metadata.temperatureUnit === "K" && metadata.baselinePeriod)
+  if (declaredThermal) { return `后台已声明地表温度单位 K，基线时段：${declaredThermal.baselinePeriod}；使用实际质量标识与有效样本。` }
+  const declaredSource = descriptions.find(metadata => metadata.sourceType && metadata.source)
+  if (declaredSource) { return `后台声明的来源类型：${declaredSource.sourceType}；来源：${declaredSource.source}。${declaredSource.description || "按本次交付的字段、时间、等级字典及单位核验。"}` }
   const packaged = packageProduct(item.id)
   if (packaged?.kind === "population") { return "整合包已提供的人口密度原始视觉资产；不替代正式人口统计汇总。" }
   if (packaged?.kind === "gdp") { return "整合包已提供的 GDP 密度原始视觉资产；不替代正式经济统计汇总。" }
@@ -142,8 +184,9 @@ export function remoteItemTime(item: RemoteItem) {
   return item.properties["grid:year"] ? `${item.properties["grid:year"]} 年` : String(item.properties.datetime || item.properties.start_datetime || "时间未提供")
 }
 export function remoteCatalogUnit(item: RemoteItem, assetKey: string) {
-  if (item.id === "SP-landsat-lst-20260216") { return item.assets[assetKey]?.unit || "原始值（单位待核验）" }
-  return String(item.assets[assetKey]?.unit || item.properties["grid:unit"] || item.properties["deformation:unit"] || "未提供")
+  const asset: Partial<RemoteAsset> = item.assets[assetKey] || {}; const metadata = deliveryMetadata({}, item.properties, asset)
+  const unit = asset.unit || metadata.unit || metadata.fieldUnits?.[metadata.valueField] || metadata["grid:unit"] || metadata["deformation:unit"] || metadata.populationUnit || metadata.currencyUnit || metadata.losUnit || metadata.temperatureUnit
+  return String(unit || (item.id === "SP-landsat-lst-20260216" ? "原始值（单位待核验）" : "未提供"))
 }
 export function remoteLayerAssets(item: RemoteItem): RemoteLayerAsset[] {
   const preferred = ["grid", "data", "visual", "surface", "thermal", "visible", "source"]
@@ -151,17 +194,19 @@ export function remoteLayerAssets(item: RemoteItem): RemoteLayerAsset[] {
   return keys.flatMap(key => {
     const asset = item.assets[key]
     if (!asset || typeof asset.href !== "string") { return [] }
-    const vector = /geo\+json|geojson/i.test(asset.type || "") || /\.geojson(?:\?|$)/i.test(asset.href)
-    const raster = /image\/tiff/i.test(asset.type || "") || /\.tiff?(?:\?|$)/i.test(asset.href)
+    const vector = /geo\+json|geojson/i.test(asset.type || "") || /\.geojson(?:\?|$)/i.test(asset.href) || !!tipgCollectionFromUrl(asset.href)
+    const raster = /image\/(tiff|geotiff)/i.test(asset.type || "") || /\.tiff?(?:\?|$)/i.test(asset.href)
     if (!vector && !raster) { return [] }
     const numeric = raster && (item.id === "SP-landsat-lst-20260216" || !["visual", "surface"].includes(key))
     let range: [number, number] = [200, 330]
     if (item.collection === "insar-deformation") { range = [-50, 50] } else if (/gdp2020/.test(item.id)) { range = [0, 50000] } else if (/pop2020/.test(item.id)) { range = [0, 5000] } else if (key === "visible") { range = [0, 1] }
     if (item.id === "SP-landsat-lst-20260216") { range = [0, 50] }
+    if (isDemItem(item)) { range = [0, 8848] }
     const bands = asset.bands || asset["raster:bands"] || item.properties["raster:bands"] || Array.from({ length: Math.min(256, Math.max(1, Number(item.properties["eo:band_count"]) || 1)) }, () => ({}))
     const first = bands[0]; const minimum = first?.min ?? first?.statistics?.minimum; const maximum = first?.max ?? first?.statistics?.maximum
     if (Number.isFinite(minimum) && Number.isFinite(maximum) && minimum < maximum) { range = [minimum, maximum] }
-    return [{ key, title: String(asset.title || key), kind: vector ? "vector" as const : "raster" as const, numeric, bands: bands.map((b: any, i: number) => b.name || `波段 ${i + 1}`), range }]
+    const rasterFields = raster ? scientificBandMapping(asset, item.properties) : undefined
+    return [{ key, title: String(asset.title || key), kind: vector || rasterFields ? "vector" as const : "raster" as const, numeric: !rasterFields && numeric, bands: bands.map((b: any, i: number) => b.name || `波段 ${i + 1}`), range, ...(rasterFields ? { rasterFields } : {}) }]
   })
 }
 function numericOptions(asset: RemoteLayerAsset, options: RemoteRenderOptions) {
@@ -191,6 +236,14 @@ export function remoteRasterParams(asset: RemoteLayerAsset, options: RemoteRende
 }
 export async function remoteRaster(item: RemoteItem, asset: RemoteLayerAsset, options: RemoteRenderOptions, signal?: AbortSignal): Promise<RemoteRaster> {
   if (asset.kind !== "raster" || !remoteLayerAssets(item).some(a => a.key === asset.key)) { throw new Error("不是可显示的栅格资产") }
+  if (isCogAsset(item, item.assets[asset.key])) {
+    const params = rasterServiceParams(item, asset, options)
+    const raw = await requestJson(`${routes.cog}/cog/WebMercatorQuad/tilejson.json?${params}`, {}, signal)
+    if (!Array.isArray(raw.tiles) || !raw.tiles.length || !Number.isInteger(raw.minzoom) || !Number.isInteger(raw.maxzoom) || raw.minzoom < 0 || raw.maxzoom < raw.minzoom || raw.maxzoom > 24) { throw new Error("DEM 瓦片目录无效") }
+    const url = remoteProxyUrl("cog", raw.tiles[0]); const returned = new URL(url, window.location.origin).searchParams
+    if (!["{z}", "{x}", "{y}"].every(tag => url.includes(tag)) || !url.startsWith(`${routes.cog}/cog/tiles/`) || [...params].some(([key, value]) => returned.get(key) !== value)) { throw new Error("DEM 瓦片未保留源路径或渲染参数") }
+    return { url, bounds: remoteBounds(raw.bounds), minZoom: raw.minzoom, maxZoom: Math.min(12, raw.maxzoom) }
+  }
   const params = remoteRasterParams(asset, options)
   const raw = await requestJson(`${routes.tiles}${remoteItemPath(item)}/WebMercatorQuad/tilejson.json?${params}`, {}, signal)
   if (raw.scheme && raw.scheme !== "xyz") { throw new Error("当前只支持 XYZ 瓦片方案") }
@@ -213,10 +266,11 @@ const vectorCache = new Map<string, { at: number; data: TemplateDocument }>()
 const VECTOR_CACHE_LIMIT = 20
 const VECTOR_CACHE_TTL = 5 * 60 * 1000
 function vectorCacheKey(item: RemoteItem, asset: RemoteLayerAsset, bounds?: RectInfo) {
-  return `${item.collection}/${item.id}/${asset.key}/${bounds ? [bounds.west, bounds.south, bounds.east, bounds.north].join(",") : "-"}`
+  return JSON.stringify([item.collection, item.id, item.properties, item.assets[asset.key], bounds])
 }
 export function clearRemoteVectorCache() { vectorCache.clear() }
 export async function remoteVector(item: RemoteItem, asset: RemoteLayerAsset, signal?: AbortSignal, bounds?: RectInfo): Promise<TemplateDocument> {
+  signal?.throwIfAborted()
   checkRemoteVector(item, asset, bounds)
   const key = vectorCacheKey(item, asset, bounds)
   const cached = vectorCache.get(key)
@@ -225,12 +279,39 @@ export async function remoteVector(item: RemoteItem, asset: RemoteLayerAsset, si
     vectorCache.set(key, cached)
     return cached.data
   }
-  const raw = await requestJson(remoteProxyUrl("files", item.assets[asset.key].href), {}, signal, supplementalItem(item) ? 25 * 1024 * 1024 : undefined)
+  const raw = await remoteVectorData(item, asset, bounds, signal)
   const document = readRemoteVector(raw, item, asset, bounds)
   if (vectorCache.size >= VECTOR_CACHE_LIMIT) { vectorCache.delete(vectorCache.keys().next().value!) }
   vectorCache.set(key, { at: Date.now(), data: document })
   return document
 }
+export async function remoteVectorData(item: RemoteItem, asset: RemoteLayerAsset, bounds?: RectInfo | null, signal?: AbortSignal) {
+  if (asset.rasterFields) {
+    if (!bounds) { throw new Error("专业栅格转观测点需先选择范围") }
+    return attachDeliveryMetadata(await readDeliveredRaster(item, asset, bounds, signal), item, asset.key)
+  }
+  const href = item.assets[asset.key].href
+  const direct = tipgCollectionFromUrl(href)
+  const declared = declaredTipgCollection(item.properties, { ...item.assets[asset.key], key: asset.key })
+  if (direct || declared) { return attachDeliveryMetadata(await readTipgFeatures(direct || declared!, bounds, signal, item.assets[asset.key]["tipg:source_url"]), item, asset.key) }
+  const mapped = mappedTipgCollection(href)
+  let fallback = ""
+  if (mapped && bounds) {
+    try {
+      const raw = await readTipgFeatures(mapped, bounds, signal, href)
+      if (raw.features.length) { return attachDeliveryMetadata(raw, item, asset.key) }
+      fallback = "TiPG 源文件匹配为空，已核对归档原件"
+    } catch (error) { signal?.throwIfAborted(); fallback = error instanceof Error ? error.message : "TiPG 映射不可用" }
+  }
+  const raw = await requestJson(remoteProxyUrl("files", href), {}, signal, supplementalItem(item) ? 25 * 1024 * 1024 : undefined)
+  return attachDeliveryMetadata({ ...raw, metadata: { ...raw.metadata, accessChannel: "archive", ...(fallback ? { fallbackReason: fallback } : {}) } }, item, asset.key)
+}
+export function rasterServiceParams(item: RemoteItem, asset: RemoteLayerAsset, options: RemoteRenderOptions) {
+  const params = remoteRasterParams(asset, options)
+  if (isCogAsset(item, item.assets[asset.key])) { params.delete("assets"); params.delete("asset_bidx"); params.set("url", item.assets[asset.key].href); params.set("bidx", String(options.band)) }
+  return params
+}
+export function rasterServicePath(item: RemoteItem, asset: RemoteLayerAsset) { return isCogAsset(item, item.assets[asset.key]) ? `${routes.cog}/cog` : `${routes.tiles}${remoteItemPath(item)}` }
 function checkRemoteVector(item: RemoteItem, asset: RemoteLayerAsset, bounds?: RectInfo) {
   if (asset.kind !== "vector" || !remoteLayerAssets(item).some(a => a.key === asset.key)) { throw new Error("不是可读取的矢量资产") }
   const epsg = item.properties["proj:epsg"]
@@ -247,10 +328,25 @@ export function readRemoteVector(raw: unknown, item: RemoteItem, asset: RemoteLa
   if (document.features.length > 10000) { throw new Error("矢量要素超过 10000，请先按范围裁切") }
   return document
 }
+export function pointQueryAsset(item: RemoteItem, display?: RemoteLayerAsset): RemoteLayerAsset | undefined {
+  if (!display || display.kind !== "raster") { return }
+  if (display.numeric) { return display }
+  if (["visual", "surface"].includes(display.key)) {
+    return remoteLayerAssets(item).find(asset => asset.key === "data" && asset.kind === "raster" && asset.numeric)
+  }
+}
+
 export async function remotePoint(item: RemoteItem, asset: RemoteLayerAsset, band: number, longitude: number, latitude: number, signal?: AbortSignal): Promise<RemotePoint> {
   if (!asset.numeric || asset.kind !== "raster") { throw new Error("彩色影像不能作为定量指标点查") }
   if (!pointInside(remoteBounds(item.bbox), longitude, latitude)) { throw new Error("点位不在数据覆盖范围内，不会挪移或补值") }
   numericOptions(asset, { band, minimum: 0, maximum: 1 })
+  if (isCogAsset(item, item.assets[asset.key])) {
+    const params = new URLSearchParams({ url: item.assets[asset.key].href, bidx: String(band) })
+    const raw = await readThematicJson(`${routes.cog}/cog/point/${longitude},${latitude}?${params}`, signal)
+    const value = raw.values?.[0]
+    if (!Array.isArray(raw.values) || raw.values.length !== 1 || (value !== null && (typeof value !== "number" || !Number.isFinite(value)))) { throw new Error("DEM 点查数值无效") }
+    return { longitude, latitude, value, band: `b${band}` }
+  }
   const raw = await requestJson(`${routes.tiles}${remoteItemPath(item)}/point/${longitude},${latitude}?${assetParams(asset, band)}`, {}, signal)
   if (!Array.isArray(raw.values) || raw.values.length !== 1 || !Array.isArray(raw.band_names) || raw.band_names[0] !== `${asset.key}_b${band}`) { throw new Error("点查返回的波段不匹配，未采用该数值") }
   let value = raw.values[0]

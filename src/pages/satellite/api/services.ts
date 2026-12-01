@@ -10,12 +10,12 @@
 import {
   getCollectionsAll,
   getCollection,
-  getItems,
   searchItems,
   createDataset
 } from "@mars/widgets/basic/dataset-repository/services/eoapi-datasets"
 import { eoapiGet } from "./client"
 import type { JeecgPage, SatelliteRecord } from "./types"
+import { buildDesignCatalogNodes } from "./catalog-taxonomy"
 
 function pageOf(records: SatelliteRecord[], pageNo = 1, pageSize = 10): JeecgPage<SatelliteRecord> {
   const start = (pageNo - 1) * pageSize
@@ -83,7 +83,7 @@ function inferCollectionFormat(col: Record<string, any> | undefined, ds: Satelli
   if (cid.includes("viirs") || cid.includes("atms")) { return "NetCDF4" }
   if (cid.includes("fy3") || cid === "ground-station-l1") { return "HDF5" }
   if (cid.includes("thermal") || cid.includes("optical") || cid.includes("sar") || cid.includes("insar") || cid.includes("fy-")) { return "GeoTIFF" }
-  if (cid.includes("geohazard") || cid.includes("damage") || cid.includes("road") || cid.includes("spatial-thematic")) { return "GeoJSON" }
+  if (cid.includes("geohazard") || cid.includes("damage") || cid.includes("vulnerability") || cid.includes("road") || cid.includes("spatial-thematic")) { return "GeoJSON" }
   if (cid.includes("report") || cid.includes("thematic-map")) { return "专题报告/图件" }
   return "STAC"
 }
@@ -115,6 +115,7 @@ function inferPoolName(col: Record<string, any> | undefined, ds: SatelliteRecord
   if (
     cid.includes("report") ||
     cid.includes("damage") ||
+    cid.includes("vulnerability") ||
     cid.includes("geohazard") ||
     cid.includes("road") ||
     cid.includes("spatial-thematic") ||
@@ -496,11 +497,26 @@ function saveMetadataEdit(itemId: string, patch: Record<string, unknown>) {
 export const metadataApi = {
   async list(params: Record<string, unknown> = {}): Promise<JeecgPage<SatelliteRecord>> {
     const limit = Math.max(Number(params.pageSize) || 1000, 1000)
-    const offset = ((Number(params.pageNo) || 1) - 1) * (Number(params.pageSize) || 10)
+    const itemIds = Array.isArray(params.itemIds)
+      ? params.itemIds.map((x) => String(x || "").trim()).filter(Boolean)
+      : null
+    if (itemIds !== null && itemIds.length === 0) {
+      return { records: [], total: 0, current: 1, size: limit }
+    }
     const collectionId = String(params.collectionId || "")
+    const collectionIds = Array.isArray(params.collectionIds)
+      ? params.collectionIds.map((c) => String(c || "").trim()).filter(Boolean)
+      : null
     let items: SatelliteRecord[]
     if (collectionId) {
-      const res = await getItems(collectionId, { limit, offset })
+      const res = await searchItems({ collections: [collectionId], limit, query: params.query as Record<string, any> | undefined })
+      if (!res.success || !res.data) { throw new Error(res.message || "元数据获取失败") }
+      items = res.data as unknown as SatelliteRecord[]
+    } else if (collectionIds !== null) {
+      if (collectionIds.length === 0) {
+        return { records: [], total: 0, current: 1, size: limit }
+      }
+      const res = await searchItems({ collections: collectionIds, limit, query: params.query as Record<string, any> | undefined })
       if (!res.success || !res.data) { throw new Error(res.message || "元数据获取失败") }
       items = res.data as unknown as SatelliteRecord[]
     } else {
@@ -524,6 +540,8 @@ export const metadataApi = {
         dataType: inferMetadataType(item),
         resolution: edit.resolution ?? item.properties?.gsd ?? "—",
         acquisitionTime: String(edit.acquisitionTime ?? item.properties?.datetime ?? ""),
+        associateTime: String(edit.acquisitionTime ?? item.properties?.datetime ?? item.properties?.updated ?? "").replace("T", " ").replace(/\.\d+Z$|Z$/, "") || "—",
+        description: String(item.properties?.description ?? ""),
         region: Array.isArray(item.bbox) ? item.bbox.map((n: number) => Number(n.toFixed(4))).join(", ") : "—",
         bbox: item.bbox,
         status: item.id && item.collection && item.properties?.datetime && Array.isArray(item.bbox) ? "已验证" : "未验证",
@@ -531,6 +549,10 @@ export const metadataApi = {
       }
     })
     let filtered = records
+    if (itemIds !== null) {
+      const idSet = new Set(itemIds)
+      filtered = filtered.filter((r) => idSet.has(String(r.id)))
+    }
     if (params.satellite) {
       const targetSat = String(params.satellite).toLowerCase()
       filtered = filtered.filter((r) => String(r.satellite).toLowerCase().includes(targetSat))
@@ -584,38 +606,27 @@ export const catalogApi = {
   async list(params: Record<string, unknown> = {}): Promise<JeecgPage<SatelliteRecord>> {
     const [colRes, itemsRes] = await Promise.all([
       getCollectionsAll({ limit: 200 }),
-      searchItems({ limit: 1000 }).catch(() => ({ success: false as const, data: undefined }))
+      searchItems({ limit: 1000 })
     ])
     if (!colRes.success || !colRes.data) { throw new Error(colRes.message || "目录获取失败") }
-    const countMap = new Map<string, number>()
-    if (itemsRes.success && Array.isArray(itemsRes.data)) {
-      for (const it of itemsRes.data) {
-        const cid = String(it.collection || "")
-        if (cid) { countMap.set(cid, (countMap.get(cid) || 0) + 1) }
-      }
+    const collections = colRes.data as unknown as Record<string, any>[]
+    const items = (itemsRes.success && itemsRes.data ? itemsRes.data : []) as unknown as Record<string, any>[]
+    let records = buildDesignCatalogNodes(collections, items)
+    if (params.name) {
+      const q = String(params.name).toLowerCase()
+      records = records.filter((r) => String(r.name).toLowerCase().includes(q))
     }
-    const nodes: SatelliteRecord[] = (colRes.data as unknown as SatelliteRecord[]).map((c) => ({
-      id: c.id,
-      name: c.title || c.id,
-      parentId: "",
-      level: 0,
-      dataCount: countMap.get(String(c.id)) || 0,
-      status: "正常",
-      isLeaf: true,
-      description: c.description || "",
-      createdAt: (c.summaries as SatelliteRecord)?.createdAt || 0
-    }))
-    return pageOf(nodes, Number(params.pageNo) || 1, Number(params.pageSize) || 500)
+    return { records, total: records.length, current: 1, size: records.length || 100 }
   },
-  async get(id: string): Promise<SatelliteRecord> {
-    const res = await getCollection(id)
-    if (!res.success || !res.data) { throw new Error(res.message || "目录获取失败") }
-    return res.data as unknown as SatelliteRecord
+  async add(): Promise<string> {
+    throw new Error("请在资源池管理中接入或创建数据集以生成目录")
   },
-  async add(): Promise<string> { throw new Error("eoAPI 中目录即数据集，请通过数据集管理创建") },
-  async edit(): Promise<string> { throw new Error("eoAPI 暂不支持目录编辑") },
-  async remove(): Promise<string> { throw new Error("eoAPI 暂不支持目录删除") },
-  async exportExcel(): Promise<Blob> { throw new Error("导出功能开发中") }
+  async edit(): Promise<string> {
+    throw new Error("目录由 STAC 数据集自动生成，请编辑对应数据集元数据")
+  },
+  async remove(): Promise<string> {
+    throw new Error("请删除对应数据集以移除目录")
+  }
 }
 
 // ============ 查询任务：STAC search（条件真生效） ============

@@ -1,3 +1,4 @@
+import { cartographyUuid } from "./cartography-crypto"
 import type { DbtDocument } from "./dbt116-standard"
 
 export type BackendDocumentBinding = { receipt: string; collection: string; itemId: string; asset: string; revision: string; documentSha256: string; approvalId: string; authority: string; reviewer: string; reviewedAt: string }
@@ -8,7 +9,7 @@ function businessIdentity(doc: DbtDocument) {
   return JSON.stringify({ crs: doc.crs, usage: doc.usage, reference: doc.reference, event: doc.event, region: doc.region, layers: doc.layers, assessment: doc.assessment || {}, classification: doc.classification, crsEvidence: doc.crsEvidence })
 }
 export function bindBackendDocument(doc: DbtDocument, source: Omit<BackendDocumentBinding, "receipt">) {
-  const receipt = crypto.randomUUID()
+  const receipt = cartographyUuid()
   const binding = JSON.stringify({ source, business: businessIdentity(doc) })
   if (binding.length > 25_000_000) { throw new Error("审核数据绑定超过交互内存上限，请拆分图幅") }
   receipts.set(receipt, binding)

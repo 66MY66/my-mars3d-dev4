@@ -112,6 +112,7 @@
 </template>
 
 <script setup lang="ts">
+import { sha256Bytes, cartographyUuid } from "./cartography-crypto"
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } from "vue"
 import type { FeatureCollection } from "geojson"
 import { DBT_STANDARD, DBT_CLASSIFICATION, dbtTemplates, dbtTitle, dbtReviewClauses, dbtVisibleLayers, dbtScopedLayers, emptyDbtDocument, inspectDbtDocument, readDbtDocument, mergeDbtSourceLayer, standardBounds, type DbtDocument, type DbtTemplateId, type DbtIssue, type DbtLayer } from "./dbt116-standard"
@@ -387,7 +388,7 @@ function requestMap(selection: boolean) {
 }
 function addLayer() {
   if (!doc.value) { return }
-  doc.value.layers.push({ id: crypto.randomUUID(), name: dbtRoleNames[newRole.value], role: newRole.value, crs: doc.value.crs, source: "", authority: "", publishedAt: "", security: "", scale: 1000000, data: { type: "FeatureCollection", features: [] } })
+  doc.value.layers.push({ id: cartographyUuid(), name: dbtRoleNames[newRole.value], role: newRole.value, crs: doc.value.crs, source: "", authority: "", publishedAt: "", security: "", scale: 1000000, data: { type: "FeatureCollection", features: [] } })
 }
 function chooseLayer(id: string) { targetLayer = id; layerInput.value?.click() }
 function numericLayerFields(layer: DbtLayer) {
@@ -420,7 +421,7 @@ async function importPopulation(event: Event) {
     if (snapshot.layers.some(layer => layer.crs !== grid.crs)) { throw new Error("现有图层与人口栅格坐标不一致，请新建图件或提供有依据的同坐标数据，不能直接叠加") }
     snapshot.classification = { instance: "01", spatial: snapshot.classification?.spatial || "6" }
     snapshot.layers = snapshot.layers.filter(layer => layer.role !== "population")
-    const next = mergeDbtSourceLayer(snapshot, { id: crypto.randomUUID(), name: file.name, role: "population", source: `${file.name} · SHA-256 ${grid.sourceSha256}`, crs: grid.crs, crsEvidence: `原始 GeoTIFF GeoKey：${grid.crs}；原始像元，未改写坐标或插值`, authority: "", publishedAt: "", security: "", scale: 1000000, coverage: grid.bounds, coverageEvidence: "原始栅格矩形覆盖；缺测另行统计，待完整性审核", grid, data: { type: "FeatureCollection", features: [] } })
+    const next = mergeDbtSourceLayer(snapshot, { id: cartographyUuid(), name: file.name, role: "population", source: `${file.name} · SHA-256 ${grid.sourceSha256}`, crs: grid.crs, crsEvidence: `原始 GeoTIFF GeoKey：${grid.crs}；原始像元，未改写坐标或插值`, authority: "", publishedAt: "", security: "", scale: 1000000, coverage: grid.bounds, coverageEvidence: "原始栅格矩形覆盖；缺测另行统计，待完整性审核", grid, data: { type: "FeatureCollection", features: [] } })
     if (!inputCurrent(token)) { return }
     awaitingMap = false; layoutOnly.value = false; doc.value = next
     emit("resetSources")
@@ -489,7 +490,7 @@ function downloadDocument(current: boolean) {
 async function report() {
   const data = JSON.stringify(doc.value)
     const record = structuredClone({ standard: DBT_STANDARD, ruleset: CARTOGRAPHY_RULESET, classification: DBT_CLASSIFICATION, backendDocument: doc.value?.backendDocument, template: props.templateId, code: mapCode.value, usage: doc.value?.usage || "unknown", checkedAt: new Date().toISOString(), scope: doc.value && standardBounds(doc.value, props.templateId), statistics: statistics.value, annotations: annotationAudit.value, issues: allIssues.value, review: dbtReviewClauses.map((entry, i) => ({ ...entry, confirmed: !!reviewed.value[i] })), reviewer: reviewer.value, evidence: reviewEvidence.value, formalExportEnabled: canExport.value })
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data))
+  const hash = await sha256Bytes(new TextEncoder().encode(data))
   return { ...record, dataSha256: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("") }
 }
 async function downloadReport() { const record = await report(); downloadBlob(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }), `${record.code}-条款检查.json`) }

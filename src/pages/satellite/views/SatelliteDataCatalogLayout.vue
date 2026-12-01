@@ -58,39 +58,73 @@
 
     <!-- 主内容区 -->
     <a-row class="catalog-main-row" :gutter="16">
-      <!-- 左侧：目录树 -->
-      <a-col :span="8">
-        <a-card title="📂 目录结构" :bordered="false">
+      <!-- 左侧：三级目录树 -->
+      <a-col :span="9">
+        <a-card title="📂 目录结构" class="catalog-tree-card" :bordered="false">
+          <template #extra>
+            <a-button size="small" type="link" @click="toggleExpandAll">
+              {{ allExpanded ? "收起全部" : "展开全部" }}
+            </a-button>
+          </template>
           <div class="catalog-tree-scroll">
-          <a-tree
-            :tree-data="catalogTree"
-            :expanded-keys="expandedKeys"
-            :selected-keys="selectedKeys"
-            @select="handleNodeSelect"
-          >
-            <template #title="node">
-              <span>
-                <FolderOutlined v-if="node.displayOnly" />
-                {{ node.title }} <a-tag>{{ node.count || 0 }}</a-tag>
-              </span>
-            </template>
-          </a-tree>
+            <a-tree
+              v-model:expanded-keys="expandedKeys"
+              :tree-data="catalogTree"
+              :selected-keys="selectedKeys"
+              @select="handleNodeSelect"
+            >
+              <template #title="node">
+                <span class="tree-node-title">
+                  <FolderOpenOutlined
+                    v-if="node.level === 1"
+                    :style="{ color: getCategoryColor(node), marginRight: '6px' }"
+                  />
+                  <FolderOutlined
+                    v-else-if="node.level === 2"
+                    :style="{ color: getCategoryColor(node), marginRight: '6px' }"
+                  />
+                  <DatabaseOutlined
+                    v-else
+                    style="color: #8c8c8c; margin-right: 6px"
+                  />
+                  <span :class="{ 'tree-root-label': node.level === 1 }">{{ node.title }}</span>
+                  <span v-if="node.isCategory" class="tree-sub-count">
+                    ({{ node.childCatalogCount || 0 }}类)
+                  </span>
+                  <a-tag :color="getNodeTagColor(node)" style="margin-left: 6px">
+                    {{ node.count || 0 }}
+                  </a-tag>
+                </span>
+              </template>
+            </a-tree>
           </div>
         </a-card>
       </a-col>
 
       <!-- 右侧：目录详情与关联数据 -->
-      <a-col :span="16">
+      <a-col :span="15">
         <a-card v-if="currentCatalog" class="catalog-panel-card" :bordered="false">
           <template #title>
             <InfoCircleOutlined /> 目录详情
           </template>
 
           <a-descriptions :column="2" bordered>
-            <a-descriptions-item label="目录ID">{{ currentCatalog.displayOnly ? "—" : currentCatalog.key }}</a-descriptions-item>
+            <a-descriptions-item label="目录ID">{{ currentCatalog.key }}</a-descriptions-item>
             <a-descriptions-item label="目录名称">{{ currentCatalog.title }}</a-descriptions-item>
             <a-descriptions-item label="层级">{{ getLevelName(currentCatalog.level) }}</a-descriptions-item>
             <a-descriptions-item label="关联元数据数">{{ currentCatalog.count || 0 }}</a-descriptions-item>
+            <a-descriptions-item v-if="currentCatalog.isCategory" label="包含数据目录">
+              {{ currentCatalog.childCatalogCount || 0 }} 个
+            </a-descriptions-item>
+            <a-descriptions-item v-if="currentCatalog.isCategory" label="分类路径">
+              {{ currentCatalog.categoryPath || currentCatalog.title }}
+            </a-descriptions-item>
+            <a-descriptions-item v-if="!currentCatalog.isCategory" label="所属分类">
+              {{ currentCatalog.categoryPath || "—" }}
+            </a-descriptions-item>
+            <a-descriptions-item v-if="!currentCatalog.isCategory" label="目录说明">
+              {{ currentCatalog.description || "—" }}
+            </a-descriptions-item>
           </a-descriptions>
 
           <!-- 关联的元数据列表 -->
@@ -109,27 +143,27 @@
                 row-key="metadataId"
                 size="small"
               >
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'dataName'">
-                  <span class="metadata-ellipsis">{{ metadataDisplayName(record) }}</span>
+                <template #bodyCell="{ column, record }">
+                  <template v-if="column.key === 'dataName'">
+                    <span class="metadata-ellipsis">{{ metadataDisplayName(record) }}</span>
+                  </template>
+                  <template v-else-if="column.key === 'dataType'">
+                    <a-tag :color="record.dataType === '光学' ? 'green' : 'orange'">
+                      {{ record.dataType }}
+                    </a-tag>
+                  </template>
+                  <template v-else-if="column.key === 'description'">
+                    <a-tooltip v-if="metadataDescription(record)" placement="topLeft" :title="metadataDescription(record)">
+                      <span class="metadata-description">{{ metadataDescription(record) }}</span>
+                    </a-tooltip>
+                    <span v-else class="metadata-description-empty">—</span>
+                  </template>
+                  <template v-else-if="column.key === 'operation'">
+                    <a @click="viewMetadataDetail(record)">查看</a>
+                    <a-divider type="vertical" />
+                    <a style="color: #f5222d" @click="removeAssociation(record)">解除关联</a>
+                  </template>
                 </template>
-                <template v-else-if="column.key === 'dataType'">
-                  <a-tag :color="record.dataType === '光学' ? 'green' : 'orange'">
-                    {{ record.dataType }}
-                  </a-tag>
-                </template>
-                <template v-else-if="column.key === 'description'">
-                  <a-tooltip v-if="metadataDescription(record)" placement="topLeft" :title="metadataDescription(record)">
-                    <span class="metadata-description">{{ metadataDescription(record) }}</span>
-                  </a-tooltip>
-                  <span v-else>—</span>
-                </template>
-                <template v-else-if="column.key === 'operation'">
-                  <a @click="viewMetadataDetail(record)">查看</a>
-                  <a-divider type="vertical" />
-                  <a style="color: #f5222d" @click="removeAssociation(record)">解除关联</a>
-                </template>
-              </template>
               </a-table>
             </div>
           </div>
@@ -211,7 +245,9 @@
 import { h } from "vue"
 import { message, Modal, Statistic, Descriptions } from "ant-design-vue"
 import {
+  DatabaseOutlined,
   FolderAddOutlined,
+  FolderOpenOutlined,
   FolderOutlined,
   LinkOutlined,
   ReloadOutlined,
@@ -220,10 +256,14 @@ import {
 import { buildCatalogTree, fromCatalog, fromMetadata, toCatalogPayload } from "../api/adapters"
 import { catalogApi, metadataApi } from "../api/services"
 
+const DEFAULT_ROOT_KEYS = []
+
 export default {
   name: "SatelliteDataCatalogLayout",
   components: {
+    DatabaseOutlined,
     FolderAddOutlined,
+    FolderOpenOutlined,
     FolderOutlined,
     LinkOutlined,
     ReloadOutlined,
@@ -237,42 +277,38 @@ export default {
       loading: false,
       confirmLoading: false,
 
-      // 统计信息
       statistics: {
-        totalCatalogs: 15,
-        totalMetadata: 450,
-        associationRate: 100,
+        totalCatalogs: 0,
+        totalMetadata: 0,
+        associationRate: 0,
         unassociatedCount: 0
       },
 
-      // 目录树
       catalogTree: [],
-      expandedKeys: ["root"],
+      expandedKeys: [...DEFAULT_ROOT_KEYS],
       selectedKeys: [],
       currentCatalog: null,
 
-      // 关联的元数据
       associatedMetadata: [],
       metadataColumns: [
-        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 180 },
-        { title: "数据名称", dataIndex: "title", key: "dataName", width: 180 },
-        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 100 },
-        { title: "数据介绍", key: "description", width: 220 },
+        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 170 },
+        { title: "数据名称", dataIndex: "title", key: "dataName", width: 170 },
+        { title: "所属目录", dataIndex: "collectionId", key: "collectionId", width: 150 },
+        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 90 },
+        { title: "数据介绍", key: "description", width: 200 },
         { title: "关联时间", dataIndex: "associateTime", key: "associateTime", width: 160 },
-        { title: "操作", key: "operation", width: 150 }
+        { title: "操作", key: "operation", width: 140 }
       ],
 
-      // 分页配置
       paginationConfig: {
         current: 1,
         pageSize: 10,
         total: 0,
         showSizeChanger: true,
-        showTotal: (total) => `共 ${total} 条数据`,
+        showQuickJumper: true,
         pageSizeOptions: ["10", "20", "50"]
       },
 
-      // 创建目录
       dialogVisible: false,
       catalogForm: {
         name: "",
@@ -284,7 +320,6 @@ export default {
         dimension: [{ required: true, message: "请选择分类维度", trigger: "change" }]
       },
 
-      // 关联元数据
       associateDialogVisible: false,
       availableMetadata: [],
       selectedMetadataKeys: [],
@@ -304,6 +339,9 @@ export default {
         selectedRowKeys: this.selectedMetadataKeys,
         onChange: this.onSelectChange
       }
+    },
+    allExpanded() {
+      return this.expandedKeys.length > 0
     }
   },
   mounted() {
@@ -315,17 +353,22 @@ export default {
       try {
         const page = await catalogApi.list({ pageNo: 1, pageSize: 1000 })
         const nodes = page.records.map(fromCatalog)
-        this.catalogTree = [...this.displayCatalogFolders(), ...buildCatalogTree(nodes)]
-        this.statistics.totalCatalogs = page.total
-        this.statistics.totalMetadata = nodes.reduce((sum, node) => sum + Number(node.count || 0), 0)
-        if (!this.currentCatalog) {
-          const firstReal = this.catalogTree.find((node) => !node.displayOnly)
-          if (firstReal) {
-            this.currentCatalog = firstReal
-            this.selectedKeys = [firstReal.key]
-          }
+        this.catalogTree = buildCatalogTree(nodes)
+        const rootNodes = nodes.filter((n) => n.level === 1)
+        const uniqueItems = new Set()
+        rootNodes.forEach((n) => (Array.isArray(n.itemIds) ? n.itemIds : []).forEach((id) => uniqueItems.add(id)))
+        this.statistics.totalCatalogs = nodes.length
+        this.statistics.totalMetadata = uniqueItems.size
+        this.statistics.associationRate = this.statistics.totalMetadata > 0 ? 100 : 0
+        this.statistics.unassociatedCount = 0
+
+        const prevKey = this.currentCatalog?.key
+        const nextNode = (prevKey && this.findNodeByKey(this.catalogTree, prevKey)) || this.findNodeByKey(this.catalogTree, "dir-sub-macro") || this.catalogTree[0]
+        if (nextNode) {
+          this.currentCatalog = nextNode
+          this.selectedKeys = [nextNode.key]
+          await this.loadAssociatedMetadata(nextNode)
         }
-        await this.loadAssociatedMetadata(this.currentCatalog?.key)
         if (showSuccess) { message.success("数据已刷新") }
       } catch (error) {
         message.error(error instanceof Error ? error.message : "目录数据加载失败")
@@ -333,8 +376,44 @@ export default {
         this.loading = false
       }
     },
+
     refreshData() {
       this.loadCatalogs(true)
+    },
+
+    toggleExpandAll() {
+      if (this.allExpanded) {
+        this.expandedKeys = [...DEFAULT_ROOT_KEYS]
+        return
+      }
+      const keys = []
+      const walk = (nodes) => {
+        for (const n of nodes) {
+          if (n.children && n.children.length > 0) {
+            keys.push(n.key)
+            walk(n.children)
+          }
+        }
+      }
+      walk(this.catalogTree)
+      this.expandedKeys = keys
+    },
+
+    getCategoryColor(node) {
+      const cat = String(node?.categoryKey || node?.key || "")
+      if (cat.endsWith("-input")) { return "#1890ff" }
+      if (cat === "dir-sub-bigdata") { return "#722ed1" }
+      return "#52c41a"
+    },
+
+    getNodeTagColor(node) {
+      if (node?.level === 1) {
+        const cat = String(node?.categoryKey || node?.key || "")
+        if (cat.endsWith("-input")) { return "blue" }
+        if (cat === "dir-sub-bigdata") { return "purple" }
+        return "green"
+      }
+      return Number(node?.count || 0) > 0 ? "cyan" : "default"
     },
 
     getLevelName(level) {
@@ -342,9 +421,12 @@ export default {
         0: "根目录",
         1: "一级目录",
         2: "二级目录",
-        3: "三级目录"
+        3: "三级目录",
+        4: "四级目录",
+        5: "五级目录",
+        6: "六级目录"
       }
-      return levelMap[level] || "未知"
+      return levelMap[level] || `${level}级目录`
     },
 
     findNodeByKey(nodes, key) {
@@ -362,23 +444,6 @@ export default {
       return null
     },
 
-    displayCatalogFolders() {
-      return [
-        { key: "display-folder-received", title: "接收数据" },
-        { key: "display-folder-produced", title: "产生的数据" },
-        { key: "display-folder-managed", title: "系统管理的数据" }
-      ].map((folder) => ({
-        key: folder.key,
-        id: folder.key,
-        title: folder.title,
-        count: 0,
-        level: 1,
-        isLeaf: true,
-        displayOnly: true,
-        children: []
-      }))
-    },
-
     handleNodeSelect(selectedKeys) {
       if (selectedKeys.length > 0 && selectedKeys[0] !== "root") {
         const key = selectedKeys[0]
@@ -388,27 +453,26 @@ export default {
         }
         this.selectedKeys = selectedKeys
         this.currentCatalog = node
-        if (node.displayOnly) {
-          this.associatedMetadata = []
-          this.paginationConfig.total = 0
-          return
-        }
-        this.loadAssociatedMetadata(key)
+        this.loadAssociatedMetadata(node)
       }
     },
 
-    async loadAssociatedMetadata(catalogId = this.currentCatalog?.key) {
+    async loadAssociatedMetadata(node = this.currentCatalog) {
       this.associatedMetadata = []
       this.paginationConfig.total = 0
-      if (!catalogId || this.findNodeByKey(this.catalogTree, catalogId)?.displayOnly) {
+      this.paginationConfig.current = 1
+      if (!node) {
         return
       }
       this.loading = true
       try {
-        const page = await metadataApi.list({ collectionId: catalogId, pageNo: 1, pageSize: 1000 })
+        const query = Array.isArray(node.itemIds)
+          ? { itemIds: node.itemIds, collectionIds: node.collectionIds || [], pageNo: 1, pageSize: 1000 }
+          : { collectionIds: node.collectionIds || [], pageNo: 1, pageSize: 1000 }
+        const page = await metadataApi.list(query)
         this.associatedMetadata = page.records
         this.paginationConfig.total = page.total
-        if (this.currentCatalog && this.currentCatalog.key === catalogId) {
+        if (this.currentCatalog && this.currentCatalog.key === node.key && !node.isCategory) {
           this.currentCatalog.count = page.total
         }
       } catch (error) {
@@ -426,7 +490,7 @@ export default {
       try {
         await this.$refs.catalogFormRef.validate()
         this.confirmLoading = true
-        const parent = this.currentCatalog?.displayOnly ? null : this.currentCatalog
+        const parent = this.currentCatalog?.isCategory ? null : this.currentCatalog
         await catalogApi.add(toCatalogPayload({
           ...this.catalogForm,
           parentId: parent?.id || "",
@@ -451,8 +515,8 @@ export default {
         message.warning("请先选择一个目录")
         return
       }
-      if (this.currentCatalog.displayOnly) {
-        message.info("该目录仅用于展示列表结构")
+      if (this.currentCatalog.isCategory) {
+        message.info("请选择具体的三级数据目录后再关联元数据")
         return
       }
       this.loadAvailableMetadata()
@@ -496,16 +560,17 @@ export default {
         content: () =>
           h("div", [
             h("p", [h("strong", "元数据ID："), record.metadataId]),
+            h("p", [h("strong", "所属目录："), record.collectionId || "—"]),
             h("p", [h("strong", "卫星型号："), record.satellite]),
             h("p", [h("strong", "传感器："), record.sensor]),
             h("p", [h("strong", "数据类型："), record.dataType]),
-            h("p", [h("strong", "关联时间："), record.associateTime])
+            h("p", [h("strong", "关联时间："), record.associateTime || "—"])
           ]),
         okText: "关闭"
       })
     },
 
-    removeAssociation(record) {
+    removeAssociation() {
       Modal.confirm({
         title: "确定要解除该元数据的关联吗？",
         okText: "确定",
@@ -592,55 +657,75 @@ export default {
   }
 }
 
+.catalog-tree-card {
+  :deep(.ant-card-head-title) {
+    overflow: visible;
+    flex-shrink: 0;
+  }
+}
+
 .catalog-tree-scroll {
   flex: 1 1 0;
   min-height: 0;
-  overflow-x: hidden;
+  overflow-x: auto;
   overflow-y: auto;
   padding-right: 4px;
 }
 
-.catalog-panel-card {
-  :deep(.ant-card-body) {
-    gap: 16px;
-  }
+.tree-node-title {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
 
+.tree-root-label {
+  font-weight: 600;
+}
+
+.tree-sub-count {
+  margin-left: 4px;
+  font-size: 12px;
+  color: #8c8c8c;
+}
+
+.catalog-panel-card {
   :deep(.ant-descriptions) {
     flex: 0 0 auto;
   }
 }
 
 .metadata-section {
-  min-height: 0;
   flex: 1 1 0;
+  min-height: 0;
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
-  margin-top: 0;
   overflow: hidden;
-}
-
-.metadata-section > div:first-child {
-  flex: 0 0 auto;
 }
 
 .metadata-table-scroll {
-  min-height: 0;
   flex: 1 1 0;
+  min-height: 0;
   overflow: auto;
-  padding-right: 4px;
 }
 
-.metadata-ellipsis,
-.metadata-description {
+.metadata-ellipsis {
   display: inline-block;
-  max-width: 100%;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
 }
 
 .metadata-description {
-  max-width: 200px;
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metadata-description-empty {
+  color: #bfbfbf;
 }
 </style>

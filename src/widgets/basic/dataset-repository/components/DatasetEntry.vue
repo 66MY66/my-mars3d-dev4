@@ -171,10 +171,10 @@
       <a-pagination
         v-model:current="page"
         :pageSize="pageSize"
+        :pageSizeOptions="['20']"
         :total="filteredCollections.length"
-        size="small"
-        show-less-items
-        :show-total="showTotal"
+        show-size-changer
+        show-quick-jumper
       />
     </div>
 
@@ -231,7 +231,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { $message } from "@mars/components/mars-ui/index"
-import { getCollectionsAll, getLatestDatasetManifest, getLocalDataset, getLocalManifests, updateLocalDataset } from "../services/eoapi-datasets"
+import { getRepositoryCollections, getLatestDatasetManifest, getLocalDataset, updateLocalDataset } from "../services/eoapi-datasets"
 import { StacCollection, DatasetVisibility, Manifest } from "../types/eoapi-types"
 import { resolveEoapiHref } from "../services/eoapi-client"
 import { ensureEoapiI18nConfig, pickCollectionText } from "../services/eoapi-i18n"
@@ -422,38 +422,6 @@ function scheduleReload(includeMetrics = false) {
   }, 180)
 }
 
-function getLocalDatasetBbox(datasetId: string): [number, number, number, number] | null {
-  const local = getLocalDataset(datasetId) as any
-  const bbox = local?.manifest?.viewState?.bbox
-  if (Array.isArray(bbox) && bbox.length === 4 && bbox.every((n: any) => Number.isFinite(Number(n)))) {
-    return [Number(bbox[0]), Number(bbox[1]), Number(bbox[2]), Number(bbox[3])]
-  }
-  return null
-}
-
-function buildLocalCollections(): StacCollection[] {
-  const localDatasets = getLocalManifests()
-  return localDatasets.map(d => ({
-    id: d.datasetId,
-    type: "Collection",
-    title: normalizeDatasetText(d.name, d.datasetId),
-    description: normalizeDatasetText(d.description, "本地保存的数据集"),
-    keywords: ["本地"],
-    license: "local",
-    extent: {
-      spatial: { bbox: [getLocalDatasetBbox(d.datasetId) || [0, 0, 0, 0]] },
-      temporal: { interval: [[null, null]] }
-    },
-    links: [],
-    summaries: {
-      visibility: d.visibility || "private",
-      source: "localStorage",
-      createdAt: d.createdAt,
-      coverUrl: d.coverUrl
-    }
-  }))
-}
-
 async function hydratePersistedCovers(limit = 60): Promise<void> {
   const n = Math.min(collections.value.length, Math.max(0, limit))
   for (let i = 0; i < n; i++) {
@@ -476,76 +444,22 @@ async function hydratePersistedCovers(limit = 60): Promise<void> {
 
 // 加载数据集列表
 async function loadCollections() {
-  const cachedLocalCollections = buildLocalCollections()
-  if (cachedLocalCollections.length > 0) {
-    collections.value = cachedLocalCollections
-    hasLoadedCollectionsOnce = true
-    hydratePersistedCovers().catch(() => {})
-    backfillMissingCovers().catch(() => {})
-  }
   loading.value = !hasLoadedCollectionsOnce && collections.value.length === 0
   try {
-    const result = await getCollectionsAll()
-
-    // 获取本地数据集
-    const localDatasets = getLocalManifests()
-    const localCollections: StacCollection[] = localDatasets.map(d => ({
-      id: d.datasetId,
-      type: "Collection",
-      title: normalizeDatasetText(d.name, d.datasetId),
-      description: normalizeDatasetText(d.description, "本地保存的数据集"),
-      keywords: ["本地"],
-      license: "local",
-      extent: {
-        spatial: { bbox: [getLocalDatasetBbox(d.datasetId) || [0, 0, 0, 0]] },
-        temporal: { interval: [[null, null]] }
-      },
-      links: [],
-      summaries: {
-        visibility: d.visibility || "private",
-        source: "localStorage",
-        createdAt: d.createdAt,
-        coverUrl: d.coverUrl
-      }
-    }))
-
+    const result = await getRepositoryCollections()
     if (result.success && result.data) {
-      const all = [...result.data, ...localCollections]
-      collections.value = all
+      collections.value = result.data
+      hasLoadedCollectionsOnce = true
       hydratePersistedCovers().catch(() => {})
       backfillMissingCovers().catch(() => {})
     } else {
-      collections.value = localCollections
-      hydratePersistedCovers().catch(() => {})
-      backfillMissingCovers().catch(() => {})
+      collections.value = []
       $message(result.message || "无法连接到 eoAPI 服务")
     }
   } catch (error: any) {
-    console.error("[eoAPI] 加载数据集失败:", error)
-    const localDatasets = getLocalManifests()
-    const localCollections: StacCollection[] = localDatasets.map(d => ({
-      id: d.datasetId,
-      type: "Collection",
-      title: normalizeDatasetText(d.name, d.datasetId),
-      description: normalizeDatasetText(d.description, "本地保存的数据集"),
-      keywords: ["本地"],
-      license: "local",
-      extent: {
-        spatial: { bbox: [getLocalDatasetBbox(d.datasetId) || [0, 0, 0, 0]] },
-        temporal: { interval: [[null, null]] }
-      },
-      links: [],
-      summaries: {
-        visibility: d.visibility || "private",
-        source: "localStorage",
-        createdAt: d.createdAt,
-        coverUrl: d.coverUrl
-      }
-    }))
-    collections.value = localCollections
-    hydratePersistedCovers().catch(() => {})
-    backfillMissingCovers().catch(() => {})
-    $message("无法连接到 eoAPI 服务")
+    console.error("[eoAPI] 加载数据集仓库失败:", error)
+    collections.value = []
+    $message("加载数据集仓库失败")
   } finally {
     loading.value = false
   }
@@ -609,7 +523,9 @@ async function backfillMissingCovers() {
         continue
       }
       // 优先服务端真影像封面（titiler 渲染第一个 item 的 visual 资产），失败再客户端画天地图
-      const serverCover = await fetchServerCover(c.id)
+      const layerTypes = (c.summaries as any)?.renderableLayerTypes
+      const supportsRasterCover = !Array.isArray(layerTypes) || layerTypes.includes("raster")
+      const serverCover = supportsRasterCover ? await fetchServerCover(c.id) : null
       if (serverCover) {
         const summaries = { ...((c.summaries as any) || {}), coverUrl: serverCover }
         collections.value.splice(i, 1, { ...c, summaries })
@@ -986,10 +902,6 @@ watch([searchKeyword, selectedTags, sortKey, sortOrder, quickTab], () => {
 
 function toggleSortOrder() {
   sortOrder.value = sortOrder.value === "desc" ? "asc" : "desc"
-}
-
-function showTotal(total: number) {
-  return `共 ${total} 条`
 }
 
 const coverPreviewVisible = ref(false)

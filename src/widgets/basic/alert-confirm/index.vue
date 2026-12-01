@@ -458,7 +458,8 @@ onMounted(async () => {
 }
 
 .alert-panel {
-  height: 100%;
+  flex: 1 1 auto;
+  height: auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -475,6 +476,10 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+
+  > * {
+    flex-shrink: 0;
+  }
 }
 
 .alert-selector {
@@ -864,18 +869,31 @@ onMounted(async () => {
   flex-direction: column;
   overflow: hidden;
   box-sizing: border-box;
+  max-height: calc(100% - 92px);
+
+  .mars-dialog__header {
+    flex-shrink: 0;
+  }
 
   .mars-dialog__content {
     display: flex;
     flex-direction: column;
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 0;
+    height: auto !important;
     overflow: hidden;
   }
 
   .mars-dialog__footer {
-    flex-shrink: 0;
+    position: relative !important;
+    inset: auto !important;
+    width: 100%;
+    height: auto !important;
+    min-height: 0;
+    flex: 0 0 auto;
+    align-items: stretch;
     padding: 0 !important;
+    z-index: 2;
   }
 }
 </style>

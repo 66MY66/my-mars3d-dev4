@@ -1,7 +1,9 @@
-import { remoteBounds, remoteCatalogUnit, remoteItemPath, remoteRaster, remoteRasterParams, type RemoteItem, type RemoteLayerAsset, type RemoteRenderOptions } from "./remote-cartography-source"
+import { sha256Bytes } from "./cartography-crypto"
+import { remoteBounds, remoteCatalogUnit, rasterServicePath, remoteRaster, rasterServiceParams, type RemoteItem, type RemoteLayerAsset, type RemoteRenderOptions } from "./remote-cartography-source"
 import { printRasterPlan } from "./cartography-print-source"
 import type { CartographySourceWindow, SourceWindowOptions } from "./cartography-source-window"
 import type { RectInfo } from "./map"
+import { isDemItem } from "./thematic-data-catalog"
 
 export type BackendDisplay = "rgb" | "preset" | "surface" | "reflectance" | "brightness" | "temperature" | "population" | "economy" | "rate" | "scalar"
 export function backendDisplay(item: RemoteItem, asset: RemoteLayerAsset): BackendDisplay {
@@ -41,7 +43,7 @@ export function backendRenderPlan(item: RemoteItem, asset: RemoteLayerAsset, top
   let legend: Array<{ label: string; color: string }> = []
   if (kind === "reflectance") { params.colormapName = "gray"; label = "单波段反射率 · 灰度线性拉伸" }
   if (kind === "scalar") {
-    params.colormapName = "gray"; label = "原始数值 · 灰度线性拉伸（不推断业务物理量）"
+    params.colormapName = isDemItem(item) ? "viridis" : "gray"; label = isDemItem(item) ? "DEM 高程 · 连续色带" : "原始数值 · 灰度线性拉伸（不推断业务物理量）"
     if (options.automatic !== false && raw?.statistics?.minimum != null && raw.statistics.maximum != null) {
       params.minimum = raw.statistics.minimum; params.maximum = raw.statistics.maximum
       if (params.minimum === params.maximum) { params.maximum = params.minimum + Math.max(1, Math.abs(params.minimum) * Number.EPSILON * 2) }
@@ -82,7 +84,7 @@ export function backendRenderPlan(item: RemoteItem, asset: RemoteLayerAsset, top
     }
   }
   if (asset.numeric && !legend.length) {
-    const palettes = { gray: ["#000000", "#808080", "#ffffff"], inferno: ["#000004", "#bc3754", "#fcffa4"], rdbu_r: ["#053061", "#f7f7f7", "#67001f"], blues: ["#f7fbff", "#6baed6", "#08306b"], greens: ["#f7fcf5", "#74c476", "#00441b"] }
+    const palettes = { viridis: ["#440154", "#21918c", "#fde725"], gray: ["#000000", "#808080", "#ffffff"], inferno: ["#000004", "#bc3754", "#fcffa4"], rdbu_r: ["#053061", "#f7f7f7", "#67001f"], blues: ["#f7fbff", "#6baed6", "#08306b"], greens: ["#f7fcf5", "#74c476", "#00441b"] }
     legend = palettes[params.colormapName as keyof typeof palettes].map((color, i) => ({ color, label: `${Number((params.minimum + (params.maximum - params.minimum) * i / 2).toPrecision(6))} ${unit}` }))
   }
   return { kind, label, params, legend, unit }
@@ -100,10 +102,10 @@ export async function backendRasterLayer(item: RemoteItem, asset: RemoteLayerAss
     context.imageSmoothingEnabled = false
     for (const tile of output.tiles) {
       controller.signal.throwIfAborted()
-      const query = remoteRasterParams(asset, plan.params)
+      const query = rasterServiceParams(item, asset, plan.params)
       query.set("coord_crs", "EPSG:4326"); query.set("dst_crs", "EPSG:4326"); query.set("width", String(tile.width)); query.set("height", String(tile.height))
       const b = tile.bounds
-      const url = `/api/thematic/tiles${remoteItemPath(item)}/bbox/${[b.west, b.south, b.east, b.north].join(",")}.png?${query}`
+      const url = `${rasterServicePath(item, asset)}/bbox/${[b.west, b.south, b.east, b.north].join(",")}.png?${query}`
       const response = await fetch(url, { signal: controller.signal, credentials: "omit", cache: "no-store" })
       if (!response.ok || !response.headers.get("content-type")?.includes("image/png")) { throw new Error(`后端制图裁剪失败（HTTP ${response.status}），未生成替代图片`) }
       const blob = await response.blob()
@@ -126,7 +128,7 @@ export async function backendRasterLayer(item: RemoteItem, asset: RemoteLayerAss
     signal.throwIfAborted(); controller.signal.throwIfAborted()
     const identity = JSON.stringify({ item: item.id, collection: item.collection, asset: asset.key, updated: item.properties.updated, scope, plan, urls, dpi, tileUrl: raster.url })
     const identityBytes = new TextEncoder().encode(identity); const combined = new Uint8Array(identityBytes.length + bytes.byteLength); combined.set(identityBytes); combined.set(new Uint8Array(bytes), identityBytes.length)
-    const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", combined)), b => b.toString(16).padStart(2, "0")).join("")
+    const fingerprint = Array.from(new Uint8Array(await sha256Bytes(combined)), b => b.toString(16).padStart(2, "0")).join("")
     canvas.width = 0; canvas.height = 0
     return { raster: { ...raster, bounds }, image, bounds, coverage: remoteBounds(item.bbox), fingerprint, url: urls[0], urls, dpi, tileUrl: raster.url, width, height }
   } catch (error) {
@@ -141,7 +143,7 @@ export async function backendMapLayer(item: RemoteItem, asset: RemoteLayerAsset,
   const bounds = { west: Math.max(scope.west, source.bounds.west), south: Math.max(scope.south, source.bounds.south), east: Math.min(scope.east, source.bounds.east), north: Math.min(scope.north, source.bounds.north) }
   if (bounds.west >= bounds.east || bounds.south >= bounds.north) { throw new Error("当前范围没有可显示的源数据，不移动或拉伸图层填满选区") }
   const identity = JSON.stringify({ collection: item.collection, itemId: item.id, asset: asset.key, revision: item.properties.updated || "", scope, plan, tileUrl: source.url })
-  const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity))), b => b.toString(16).padStart(2, "0")).join("")
+  const fingerprint = Array.from(new Uint8Array(await sha256Bytes(new TextEncoder().encode(identity))), b => b.toString(16).padStart(2, "0")).join("")
   signal.throwIfAborted()
   return { raster: { ...source, bounds }, bounds, fingerprint, tileUrl: source.url }
 }

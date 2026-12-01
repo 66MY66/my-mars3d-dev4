@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import JSZip from "jszip"
 import { uploadArtifact } from "../dataset-repository/services/eoapi-artifacts"
 import { emitDatasetSync } from "../dataset-repository/services/dataset-sync"
@@ -6,7 +7,7 @@ import { dbtReviewClauses, inspectDbtDocument } from "./dbt116-standard"
 import type { StandardPublicationBundle } from "./standard-publication"
 
 async function sha256(data: BufferSource): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", data)
+  const hash = await sha256Bytes(data)
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")
 }
 

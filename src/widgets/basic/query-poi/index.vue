@@ -48,7 +48,7 @@
           </ul>
           <div class="query-site__page">
             <p class="query-site-allcount">共{{ allCount }}条结果</p>
-            <a-pagination @change="(page) => querySiteList(searchTxt, page)" size="small" :total="allCount" pageSize="6" :simple="true" />
+            <a-pagination @change="(page) => querySiteList(searchTxt, page)" :total="allCount" :pageSize="6" :pageSizeOptions="['6']" show-size-changer show-quick-jumper />
           </div>
         </template>
         <a-empty class="f-push-10-t" v-else />
@@ -394,7 +394,9 @@ function addHistory(data: any) {
 
   .query-site__page {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
+    gap: 8px;
     padding: 10px 20px;
 
     .query-site-allcount {

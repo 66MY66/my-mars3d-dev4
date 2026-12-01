@@ -2,7 +2,7 @@
   <mars-dialog
     ref="dialogRef"
     v-model:visible="dialogVisible"
-    :title="dialogTitle"
+    title="专题制图工作台"
     icon="workbench"
     :custom-class="dialogClass"
     :draggable="!chartPanelVisible"
@@ -1497,7 +1497,11 @@
             @inspect="inspectStandardComposition" @preview="openStandardComposition"
             @output="(format, dpi) => standardEditorRef?.setPublicationOutput(format, dpi)"
             @export="formal => standardEditorRef?.exportMap(formal)" @report="standardEditorRef?.downloadReport()" />
-          <HostPublicationPanel :key="effectiveDatasetId" :title="workbenchMode === 'standard' ? standardEditorRef?.publication?.title || workflowName(workflowTopic) : draft.title || workflowName(workflowTopic)" :topic="workflowTopic || draft.templateId || 'map'" :bounds="lockedSelection" :layers="onlineLayers.length ? onlineLayers : approvedDocument?.layers || []" :formal-mode="workbenchMode === 'standard' && releaseMode === 'standard'" :formal-ready="workbenchMode === 'standard' && releaseMode === 'standard' && !!standardEditorRef?.publication?.ready" :source-busy="workflowDataRef?.busy || (workbenchMode === 'standard' && releaseMode === 'standard' && standardEditorRef?.publication?.busy)" :view-error="productPublicationError" :document-revision="workbenchMode === 'standard' && releaseMode === 'standard' ? standardEditorRef?.publication?.revision : undefined" :prepare-formal="workbenchMode === 'standard' ? standardEditorRef?.preparePublication : undefined" :presentation-key="publicationPresentationKey" :prepare-view="preparePublicationView" />
+          <HostPublicationPanel :key="effectiveDatasetId" v-bind="publicationInputs" :presentation-key="publicationPresentationKey" :prepare-view="preparePublicationView" />
+          <details class="publication-purpose" @toggle="openResultFlow">
+            <summary>汇交到专题图目录（Windmill）</summary>
+            <ResultMapPublicationPanel v-if="resultFlowOpened" :key="effectiveDatasetId" v-bind="publicationInputs" :apply="applyPublishedMap" />
+          </details>
         </a-tab-pane>
       </a-tabs>
       </div>
@@ -1516,7 +1520,7 @@
   <mars-task-modal v-model:open="maintenanceOpen" title="专题数据维护" :footer="false" width="min(720px, calc(100vw - 96px))">
     <section class="thematic-maintenance" aria-label="专题数据维护">
       <BackendDeliveryAudit :active="dialogVisible && maintenanceOpen" />
-      <ThematicBackendServices :active="dialogVisible && maintenanceOpen" :bounds="lockedSelection" :items="workflowDataRef?.items || []" @refresh-results="refreshProducedLayers" />
+      <ThematicBackendServices :open-map="openCatalogMap" :active="dialogVisible && maintenanceOpen" :bounds="lockedSelection" :items="workflowDataRef?.items || []" @refresh-results="refreshProducedLayers" />
     </section>
   </mars-task-modal>
 
@@ -1529,7 +1533,7 @@
     :main-title="auxiliaryActive ? '截图与辅助计算 · 非业务图件' : draft.title || mainImageTitle" :main-meta="workbenchMode === 'standard' ? `${standardScene?.title || '规范专题图'} · 校样` : mainImageMeta" :source="auxiliaryActive ? auxiliaryBasis.source : cartographySettings.source"
     :description="auxiliaryActive ? auxiliaryBasis.constraint : draft.notes" :agency="draft.agency"
     :time="cartographySettings.time" :metrics="composerMetrics" :legend="cartographyContext.legend"
-    :charts="workbenchMode === 'standard' ? [] : auxiliaryActive ? auxiliaryCharts : businessCharts" :charts-ready="workbenchMode !== 'standard' && (auxiliaryActive ? !!screenshotAnalysis && screenshotAnalysis.scopeKey === lockedScopeKey : !!businessSnapshot)"
+    :charts="composerCharts" :charts-ready="workbenchMode !== 'standard' && (auxiliaryActive ? !!screenshotAnalysis && screenshotAnalysis.scopeKey === lockedScopeKey : !!businessSnapshot)"
     :data-driven="true" :auxiliary="auxiliaryActive" :data-snapshot="auxiliaryActive ? null : businessSnapshot"
     :symbol-layers="auxiliaryActive ? [] : visibleOnlineLayers"
     :chart-option="getComposerChartOption" :chart-revision="auxiliaryActive ? screenshotAnalysis : businessSnapshot"
@@ -1710,6 +1714,7 @@ import useLifecycle from "@mars/common/uses/use-lifecycle"
 import { POPUP_PANEL_RESIZE_HANDLES } from "@mars/common/constants/popup-resize-handles"
 import { getCurrentDataset, onCurrentDatasetChange, type CurrentDataset } from "@/shell/currentDataset"
 import type { ThematicTemplate } from "../dataset-repository/types/eoapi-types"
+import ResultMapPublicationPanel from "./ResultMapPublicationPanel.vue"
 import HostPublicationPanel from "./HostPublicationPanel.vue"
 import type { VerifiedPublishedMap } from "./result-map-publication"
 import { isPublishDescriptionValid, MIN_PUBLISH_DESCRIPTION_LENGTH, publishDescriptionLength } from "../dataset-repository/services/publish-description"
@@ -2690,10 +2695,6 @@ const props = withDefaults(defineProps<{
   source?: string
   targetName?: string
   initialTab?: WorkbenchTab
-  cuiProjectId?: string
-  cuiProjectVersion?: string
-  cuiBbox?: number[]
-  cuiTaskId?: string
 }>(), {
   visible: true,
   source: "toolbar",
@@ -2962,15 +2963,6 @@ const selectionScopeLocked = ref(false)
 const selectionPurpose = ref<"chart" | "template" | "standard">("chart")
 const lockedSelection = ref<LockedSelection | null>(null)
 const selectionAreaText = ref("未框选区域")
-const cuiBbox = props.cuiBbox
-if (Array.isArray(cuiBbox) && cuiBbox.length === 4) {
-  const [west, south, east, north] = cuiBbox.map(Number)
-  if ([west, south, east, north].every((item) => Number.isFinite(item)) && west < east && south < north) {
-    lockedSelection.value = { west, south, east, north }
-    selectionScopeLocked.value = true
-    selectionAreaText.value = `CUI 范围：西${west} / 南${south} / 东${east} / 北${north}`
-  }
-}
 const chartElMap = new Map<string, HTMLDivElement>()
 const chartInstanceMap = new Map<string, echarts.ECharts>()
 const boardScale = ref(1)
@@ -3243,18 +3235,7 @@ const sourceLabel = computed(() => {
   if (props.source === "sidebar") {
     return "左侧工具栏入口"
   }
-  if (props.source === "cui") {
-    return "CUI 对话入口"
-  }
   return "工具栏入口"
-})
-const dialogTitle = computed(() => {
-  if (!props.cuiProjectId) {
-    return "专题制图工作台"
-  }
-  return props.cuiProjectVersion
-    ? `专题制图工作台 · ${props.cuiProjectId} ${props.cuiProjectVersion}`
-    : `专题制图工作台 · ${props.cuiProjectId}`
 })
 const contextDesc = computed(() => {
   return `${selectionScopeLocked.value ? "查询范围已确认" : "查询范围待确认"} · ${workflowTopic.value ? "专题已选择" : "专题待选择"}`
@@ -3353,12 +3334,35 @@ const expressionSources = computed(() => {
 const visibleOnlineLayers = computed(() => (publishedMapView.value?.layers.map(entry => entry.layer) || onlineLayers.value).filter(layer => layer.enabled !== false && (layer.opacity ?? 1) > 0))
 const nativeLegendGroups = computed(() => mapLegendGroups(visibleOnlineLayers.value))
 const productCoreReady = computed(() => !workflowRequiresCore(workflowTopic.value) || !workflowMissing(workflowTopic.value, onlineLayers.value.filter(layer => layer.enabled !== false && (layer.opacity ?? 1) > 0 && !layer.onlineSource?.rendering?.parameters?.inputOnly).map(layer => layer.id.replace(/^online:/, ""))).length)
+const resultFlowOpened = ref(false)
+function openResultFlow(event: Event) {
+  if ((event.currentTarget as HTMLDetailsElement).open) { resultFlowOpened.value = true }
+}
+const publicationInputs = computed(() => {
+  const standard = workbenchMode.value === "standard"
+  return {
+    title: standard ? standardEditorRef.value?.publication?.title || workflowName(workflowTopic.value) : draft.title || workflowName(workflowTopic.value),
+    topic: workflowTopic.value || draft.templateId || "map",
+    bounds: lockedSelection.value,
+    layers: onlineLayers.value.length ? onlineLayers.value : approvedDocument.value?.layers || [],
+    formalMode: standard && releaseMode.value === "standard",
+    formalReady: standard && releaseMode.value === "standard" && !!standardEditorRef.value?.publication?.ready,
+    sourceBusy: workflowDataRef.value?.busy || (standard && releaseMode.value === "standard" && standardEditorRef.value?.publication?.busy),
+    viewError: productPublicationError.value,
+    documentRevision: standard ? standardEditorRef.value?.publication?.revision : undefined,
+    prepareFormal: standard ? standardEditorRef.value?.preparePublication : undefined
+  }
+})
 const productPublicationError = computed(() => publishedMapLoadError.value || (productCoreReady.value ? "" : "缺少当前产品的核心成果，参考图层不能代替本产品发布"))
 const workflowCanCompose = computed(() => !!workflowTopic.value && productCoreReady.value && !composingOnline.value && (workbenchMode.value === "standard" ? !!standardScene.value || onlineLayers.value.length > 0 : selectionScopeLocked.value && (usesExpressionEditor.value ? !!businessSnapshot.value : !!onlineLayers.value.length)))
 const auxiliaryActive = computed(() => SCREENSHOT_TOOLS_IN_WORKBENCH && dialogVisible.value && chartPanelVisible.value && !templateLayoutEditing.value && !isFold.value)
 const auxiliaryBasis = computed(() => auxiliaryResultBasis(analysisWorkspaceMode.value, selectedNumericOperation.value))
 const auxiliaryCharts = computed(() => chartList.value.filter(item => !item.id.startsWith("business_")))
 const businessCharts = computed(() => chartList.value.filter(item => item.id.startsWith("business_")))
+const composerCharts = computed(() => {
+  if (workbenchMode.value === "standard") { return [] }
+  return auxiliaryActive.value ? auxiliaryCharts.value : businessCharts.value
+})
 const auxiliaryRuns = createAuxiliaryRunGate()
 watch([auxiliaryActive, analysisWorkspaceMode, lockedScopeKey], ([active]) => auxiliaryRuns.update(active), { flush: "sync" })
 watch(() => chartPanelVisible.value && !templateLayoutEditing.value, (active, previous) => {
@@ -3407,6 +3411,10 @@ async function handleOnlineLayers(layers: DbtLayer[], bounds: mapWork.RectInfo |
   if (token !== onlineRevision || scopeFingerprint(bounds) !== scopeFingerprint(lockedSelection.value)) { return }
   const ready = layers.filter(layer => !layer.raster || !!layer.raster.image)
   if (layers.length || hadOnline) { standardEditorRef.value?.replaceOnlineLayers(ready, bounds, workflowName(workflowTopic.value)) }
+}
+async function openCatalogMap(result: VerifiedPublishedMap) {
+  await applyPublishedMap(result)
+  maintenanceOpen.value = false
 }
 async function applyPublishedMap(result: VerifiedPublishedMap) {
   if (!dialogVisible.value) { throw new Error("专题工作台已关闭") }

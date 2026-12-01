@@ -1,3 +1,4 @@
+import { sha256Bytes, cartographyUuid } from "./cartography-crypto"
 import JSZip from "jszip"
 import { activeReviewLayers, internalMapBlockers, internalReviewProblems, internalReviewSubject, type InternalMapReview, type InternalReviewSource } from "./internal-map-review"
 import { cartographyFingerprint } from "./cartography-fingerprint"
@@ -8,7 +9,7 @@ import type { PublicationManifest, PublicationPackage } from "./publication-host
 
 export type PublicationView = { file: File; layout: unknown }
 export async function fileSha256(file: Blob) {
-  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+  const hash = await sha256Bytes(await file.arrayBuffer())
   return Array.from(new Uint8Array(hash), value => value.toString(16).padStart(2, "0")).join("")
 }
 export async function validatePublicationSources(source: InternalReviewSource, signal: AbortSignal) {
@@ -46,7 +47,7 @@ export async function createPublicationPackage(source: InternalReviewSource, inp
   }
   await add("map.json", json({ title: source.title, topic: source.topic, bounds: source.bounds, documentRevision: source.documentRevision, presentationKey: source.presentationKey, layers: layers.map(layer => ({ ...layer, raster: layer.raster ? { ...layer.raster, image: "" } : undefined })) }))
   await add("review.json", json(input.formal?.review || input.review))
-  const manifest: PublicationManifest = { version: "mars3d.thematic-publication.v1", id: `THEMATIC-${crypto.randomUUID()}`, title: source.title.trim(), topic: source.topic, usage: input.formal ? "operational" : "internal-reviewed", createdAt: new Date().toISOString(), sourceSha256, files }
+  const manifest: PublicationManifest = { version: "mars3d.thematic-publication.v1", id: `THEMATIC-${cartographyUuid()}`, title: source.title.trim(), topic: source.topic, usage: input.formal ? "operational" : "internal-reviewed", createdAt: new Date().toISOString(), sourceSha256, files }
   zip.file("manifest.json", JSON.stringify(manifest, null, 2))
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })
   signal.throwIfAborted()

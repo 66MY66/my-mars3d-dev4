@@ -329,3 +329,101 @@ export function buildProfiledLayerPropertySections(layer: any): LayerPropertySec
 
   return []
 }
+
+function hasValue(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== ""
+}
+
+function displayValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.every((item) => typeof item === "string" || typeof item === "number") ? value.join("、") : JSON.stringify(value)
+  }
+  if (value && typeof value === "object") {
+    return JSON.stringify(value)
+  }
+  return value
+}
+
+function field(label: string, value: unknown): LayerPropertyField | null {
+  return hasValue(value) ? { label, value: displayValue(value) } : null
+}
+
+function compactFields(fields: Array<LayerPropertyField | null>): LayerPropertyField[] {
+  return fields.filter((item): item is LayerPropertyField => item !== null)
+}
+
+function rectangleText(rectangle: any): string | undefined {
+  if (!rectangle || typeof rectangle !== "object") {
+    return undefined
+  }
+  const values = [rectangle.xmin, rectangle.ymin, rectangle.xmax, rectangle.ymax]
+  return values.every(hasValue) ? `xmin=${rectangle.xmin}; ymin=${rectangle.ymin}; xmax=${rectangle.xmax}; ymax=${rectangle.ymax}` : undefined
+}
+
+/**
+ * Builds a type-aware fallback profile from values already attached to the layer.
+ * It deliberately does not invent defaults: empty fields and empty sections are removed.
+ */
+export function buildLayerPropertySections(layer: any): LayerPropertySection[] {
+  const source = {
+    ...(layer || {}),
+    ...(layer?.options || {}),
+    ...(layer?.metadata || {}),
+    ...(layer?.options?.metadata || {})
+  }
+  const type = String(source.type || "").toLowerCase()
+  const sections: LayerPropertySection[] = []
+  const push = (title: string, fields: Array<LayerPropertyField | null>) => {
+    const compact = compactFields(fields)
+    if (compact.length) {
+      sections.push({ title, fields: compact })
+    }
+  }
+
+  push("基本信息", [
+    field("图层名称", source.name),
+    field("图层类型", source.type),
+    field("图层 ID", source.id)
+  ])
+
+  push("数据服务", [
+    field("数据来源", source.source),
+    field("数据集", source.collection),
+    field("STAC Item ID", source.itemId || source.item),
+    field("服务地址", source.url),
+    field("数据格式", source.dataFormat || source.format)
+  ])
+
+  const isVector = ["geojson", "mvt", "wfs"].includes(type)
+  const isSpatial = isVector || ["xyz", "wms", "wmts", "arcgis_cache", "arcgis_wfs", "tileset", "terrain"].includes(type)
+  if (isSpatial) {
+    push(isVector ? "空间与要素" : "时间与空间", [
+      field("坐标系", source.crs),
+      field("几何类型", source.geometryType),
+      field("空间范围", rectangleText(source.rectangle) || source.extent),
+      field("分辨率", source.resolution),
+      field("时间范围", source.temporalRange || source.time || source.eventTime || source.assessmentTime)
+    ])
+  }
+
+  if (isVector || hasValue(source.featureCount) || hasValue(source.fields) || hasValue(source.valueRange)) {
+    push("要素信息", [
+      field("要素数量", source.featureCount),
+      field("属性字段", source.fields),
+      field("波段说明", source.bandDescription),
+      field("数值单位", source.unit),
+      field("数值范围", source.valueRange),
+      field("数据总量", source.total)
+    ])
+  }
+
+  push("数据说明", [
+    field("数据说明", source.description),
+    field("备注", source.remark),
+    field("运行标签", source.runTag),
+    field("运行 ID", source.runId),
+    field("更新时间", source.updatedAt)
+  ])
+
+  return sections
+}

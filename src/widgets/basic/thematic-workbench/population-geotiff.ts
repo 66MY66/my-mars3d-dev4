@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { validatePopulationGrid, type PopulationBounds, type PopulationGrid } from "./population-grid"
 
 export async function readPopulationGeoTiff(buffer: ArrayBuffer, fileName: string, metric: PopulationGrid["metric"], extent?: PopulationBounds): Promise<PopulationGrid> {
@@ -28,7 +29,7 @@ export async function readPopulationGeoTiff(buffer: ArrayBuffer, fileName: strin
     if (!Number.isFinite(value)) { throw new Error("栅格包含未声明为 NoData 的非有限值，不自动当作缺测") }
     return Number(value)
   })
-  const hash = await crypto.subtle.digest("SHA-256", buffer)
+  const hash = await sha256Bytes(buffer)
   const sourceSha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")
   const grid: PopulationGrid = { version: 1, width, height, crs: `EPSG:${code}` as PopulationGrid["crs"], metric, values, sourceFile: fileName, sourceSha256, sourceWidth, sourceHeight, sourceWindow: window, bounds: { west: west + window[0] * dx, east: west + window[2] * dx, north: north - window[1] * dy, south: north - window[3] * dy } }
   validatePopulationGrid(grid)

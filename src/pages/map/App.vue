@@ -7,7 +7,7 @@
     <main-view :url="sceneUrl" />
 
     <template #right-floating>
-      <MapFloatBall />
+      <MapFloatBall v-if="showTaskCenter" />
     </template>
   </ShellLayout>
 </template>
@@ -25,6 +25,9 @@ import MapFloatBall from "@/shell/components/MapFloatBall.vue"
 import TopModulesDropdown from "@/shell/components/TopModulesDropdown.vue"
 import { getModuleAction } from "@/shell/components/topModules"
 import { selectTaskPublication, TASK_PUBLICATION_VIEW_EVENT, type TaskPublicationSelection } from "@/widgets/basic/current-task/publication-host"
+
+// 暂不展示任务中心悬浮按钮；组件与轮询逻辑保留，恢复时改为 true。
+const showTaskCenter = false
 
 const sceneUrl = computed(() => getQueryString("url"))
 const route = useRoute()

@@ -64,7 +64,6 @@ import {
 } from "@/cui-bridge/hostBridge"
 import { getHostContext } from "@/cui-bridge/hostContext"
 import { hostInstanceId } from "@/cui-bridge/protocol"
-import { initShellBridge } from "@/cui-bridge/shellBridge"
 import { getCurrentTheme } from "@/shell/theme"
 
 const props = defineProps<{
@@ -80,8 +79,6 @@ const frameRef = ref<HTMLIFrameElement | null>(null)
 const docked = ref(false)
 const hostTheme = ref<"light" | "dark">(getCurrentTheme())
 const toastNotice = ref<{ level: string; title: string; message: string } | null>(null)
-const hermesCommands = new Set(["route.navigate", "ui.panel.open", "ui.panel.close"])
-let disposeBridge: null | (() => void) = null
 let disposeSatelliteBridge: null | (() => void) = null
 let satelliteReady = false
 let allowedOrigin = ""
@@ -130,9 +127,7 @@ function postHostContext() {
 }
 
 function disconnectBridge() {
-  disposeBridge?.()
   disposeSatelliteBridge?.()
-  disposeBridge = null
   disposeSatelliteBridge = null
   satelliteReady = false
   peerInstanceId = hostInstanceId
@@ -150,7 +145,6 @@ function connectBridge() {
     return
   }
   const getWindow = () => frameRef.value?.contentWindow ?? null
-  disposeBridge = initShellBridge(getWindow, allowedOrigin, hermesCommands)
   disposeSatelliteBridge = initSatelliteBridge(getWindow, allowedOrigin, {
     onReady(id) {
       peerInstanceId = id || hostInstanceId
@@ -235,7 +229,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-start;
   align-items: stretch;
-  padding: 16px;
+  padding: 68px 14px 14px;
   background: transparent;
   backdrop-filter: none;
   pointer-events: none;

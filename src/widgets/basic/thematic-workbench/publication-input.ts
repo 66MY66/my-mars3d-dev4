@@ -1,3 +1,4 @@
+import { sha256Bytes } from "./cartography-crypto"
 import { businessResult, readBusinessDocument, type BusinessMapResult } from "./business-map-data"
 import { standardBounds } from "./dbt116-standard"
 import { createStandardPublicationArchive } from "./standard-publication-delivery"
@@ -19,7 +20,7 @@ export type PublicationManifest = {
 export type PublicationInput = { manifest: PublicationManifest; file: File }
 
 async function digest(data: Uint8Array): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", data)
+  const hash = await sha256Bytes(data)
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")
 }
 const jsonHash = (value: unknown) => digest(new TextEncoder().encode(JSON.stringify(value)))

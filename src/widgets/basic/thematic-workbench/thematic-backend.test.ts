@@ -25,7 +25,9 @@ describe("controlled thematic service operations", () => {
     expect(allowed("HEAD", "/api/thematic/files/rs-inbox/grids/pop2020.zip", "files")).toBe(true)
     expect(validThematicFile("http://192.168.10.15:9002/new-data-bucket/2026/data.bin")).toBe(true)
     for (const path of ["/minio/admin/v3/users", "/admin/settings", "/rs-products/", "/rs-products/%2e%2e/minio/admin/v3/users", "/rs-products/a%5cb.tif"]) { expect(allowed("GET", `/api/thematic/files${path}`, "files")).toBe(false) }
-    expect(allowed("POST", "/api/thematic/files/rs-products/a.json", "files")).toBe(false)
+    expect(allowed("OPTIONS", "/api/thematic/files/rs-products/a.json", "files")).toBe(true)
+    for (const method of ["POST", "PUT", "DELETE"]) { expect(allowed(method, "/api/thematic/files/rs-products/a.json", "files")).toBe(false) }
+    expect(new URL(backendAssetUrl(item, "json")).pathname).toBe("/api/thematic/files/rs-products/report.json")
     const prefix = "/api/thematic/cog/cog/WebMercatorQuad/tilejson.json?url="
     expect(allowed("GET", prefix + encodeURIComponent(item.assets.data.href), "cog")).toBe(true)
     for (const path of ["viewer", "preview.png", "info", "point/103,35", "WebMercatorQuad/WMTSCapabilities.xml", "bbox/103,35,104,36.png"]) { expect(allowed("GET", `/api/thematic/cog/cog/${path}?url=${encodeURIComponent(item.assets.data.href)}`, "cog")).toBe(true) }

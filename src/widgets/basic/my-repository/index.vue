@@ -101,11 +101,10 @@
           <a-pagination
             v-model:current="page"
             :pageSize="pageSize"
+            :pageSizeOptions="['20']"
             :total="filteredTotal"
-            size="small"
-            show-less-items
-            :show-total="showTotal"
-            :show-size-changer="false"
+            show-size-changer
+            show-quick-jumper
           />
         </div>
       </div>
@@ -473,10 +472,6 @@ function toggleSortOrder() {
   sortOrder.value = sortOrder.value === "desc" ? "asc" : "desc"
 }
 
-function showTotal(total: number) {
-  return `共 ${total} 条`
-}
-
 const selectedMeta = computed(() => datasets.value.find((d) => d.datasetId === selectedId.value) || null)
 
 function openDetail(id: string) {
@@ -628,7 +623,8 @@ async function confirmOpen() {
     } catch {}
     try {
       const focusPid = mapWork.getActiveSessionLayerParentId()
-      activate({ name: "manage-layers", data: { focusPid, props: { position: { top: 60, left: 90 } } } })
+      // 不传 position，沿用图层弹窗默认贴边：top/left/bottom = 0，与左侧菜单同一套。
+      activate({ name: "manage-layers", data: { focusPid } })
       // 打开图层面板后保留“我的仓库”详情态，便于继续执行撤销/重命名/设置封面等后续操作。
       setVisible("my-repository", true)
     } catch {}

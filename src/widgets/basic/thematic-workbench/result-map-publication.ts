@@ -1,3 +1,4 @@
+import { cartographyUuid } from "./cartography-crypto"
 import { refreshRemoteItem, remoteProxyUrl, remoteBounds, remoteItemPath, readRemoteVector, type RemoteItem, type RemoteRenderOptions, type RemoteLayerAsset, type RemoteRaster } from "./remote-cartography-source"
 import { runThematicFlow, getThematicFlow, getThematicJob } from "./thematic-backend"
 import { clipWorkflowVector, scopeFingerprint, productionItem } from "./cartography-workflow"
@@ -60,7 +61,7 @@ export async function prepareResultMap(input: { title: string; topic: string; bo
   const layers = input.layers.filter(layer => layer.enabled !== false && (layer.opacity ?? 1) > 0)
   if (layers.some(layer => layer.onlineSource?.rendering?.parameters?.inputOnly)) { throw new Error("存在尚未应用表达方法的专题输入，不能将未渲染数据发布成地图效果") }
   if (!layers.length || layers.length > 12) { throw new Error("在线地图需要 1 至 12 个已叠加的真实后台图层") }
-  const id = `MAP-${crypto.randomUUID()}`
+  const id = `MAP-${cartographyUuid()}`
   const snapshot: MapSnapshot = { version: snapshotVersion, id, title: input.title.trim(), topic: input.topic, bounds: { ...input.bounds }, usage: input.formal ? "operational" : "internal-reviewed", createdAt: new Date().toISOString(), layers: [] }
   if (input.formal) { snapshot.formalReview = input.formalReview } else { snapshot.internalReview = JSON.parse(JSON.stringify(input.internalReview)) }
   let partIndex = 0
@@ -282,5 +283,5 @@ export async function loadPublishedMap(rootId: string, expectedFingerprint?: str
     }
     layers.push({ key: entry.layer.id, layer, raster, document: style?.mapDocument || document, symbol: style?.symbol || resultStyle?.symbol, labels: (style || resultStyle) && document ? layerGeographicLabels(layer) : undefined, vectorStyle: remoteReferenceStyle({ collection: entry.source.collection, itemId: entry.source.id }) })
   }
-  return { snapshot, fingerprint, layers, catalogUrl: `http://192.168.10.15:5951/collections/${collection}/items/${rootId}`, verifiedAt: new Date().toISOString() }
+  return { snapshot, fingerprint, layers, catalogUrl: `/api/thematic/stac/collections/${collection}/items/${rootId}`, verifiedAt: new Date().toISOString() }
 }

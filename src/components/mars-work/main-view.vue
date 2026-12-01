@@ -24,16 +24,16 @@
  * @copyright 火星科技 mars3d.cn
  * @author 火星渣渣灰 2022-02-19
  */
-import zhCN from "ant-design-vue/es/locale/zh_CN"
 import { computed, provide, ref } from "vue"
 import { ConfigProvider } from "ant-design-vue"
+import { antdLocale } from "@/shell/antd-locale"
 import { useWidgetStore } from "@mars/common/store/widget"
 import MarsMap from "@mars/components/mars-work/mars-map.vue"
 import MarsWidget from "./widget.vue"
 import { logInfo } from "@mars/utils/mars-util"
 import { setHostMap } from "@/cui-bridge/hostMap"
 
-const locale = zhCN
+const locale = antdLocale
 
 const widgetStore = useWidgetStore()
 

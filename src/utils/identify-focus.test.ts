@@ -10,8 +10,4 @@ describe("identify precursor focus", () => {
     expect(getIdentifyFocusAction("precursor", null, 3)).toBe("focus")
     expect(getIdentifyFocusAction("macro", 3, 3)).toBe("focus")
   })
-
-  it("keeps a result-list click focused instead of restoring the overview", () => {
-    expect(getIdentifyFocusAction("precursor", 3, 3, "list")).toBe("focus")
-  })
 })

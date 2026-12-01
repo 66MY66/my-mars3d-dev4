@@ -6,11 +6,11 @@ const timestamp = (value: unknown) => typeof value === "string" && /(Z|[+-]\d{2}
 function identity(source: InspectedSource) {
   const properties = source.item.properties; const raster = source.profile.raster
   const observedAt = properties.datetime
-  const eventTime = properties["earthquake:time"] || properties["comparison:event_time"]
+  const eventTime = properties["earthquake:time"] || properties["comparison:event_time"] || source.profile.metadata.relatedEventTime
   const registrationId = properties["processing:registration_id"] || properties["comparison:registration_id"]
   const radiometry = properties["processing:level"] || properties["comparison:radiometry"]
   if (!raster?.rgb || !timestamp(observedAt) || !timestamp(eventTime) || typeof registrationId !== "string" || !registrationId.trim() || !Number.isFinite(properties.gsd) || Number(properties.gsd) <= 0 || typeof radiometry !== "string" || !radiometry.trim() || !properties.platform || !raster.crs) { return null }
-  return { observedAt: String(observedAt), eventTime: String(eventTime), registrationId, key: JSON.stringify([eventTime, registrationId, properties.platform, properties.gsd, radiometry, raster.crs, raster.descriptions, raster.count]) }
+  return { observedAt: String(observedAt), eventTime: String(eventTime), registrationId, key: JSON.stringify([properties.event_id || properties.eventId || "", eventTime, registrationId, properties.platform, properties.gsd, radiometry, raster.crs, raster.descriptions, raster.count]) }
 }
 export function imageryPairs(sources: InspectedSource[]) {
   const pairs: Array<{ before: InspectedSource; after: InspectedSource; comparison: Omit<ImageryComparison, "side"> }> = []

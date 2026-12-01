@@ -76,6 +76,58 @@ function normalizeStacHrefToProxy(href: string): string {
   return raw
 }
 
+
+export function classifyStacAssetKind(key: string, asset: any): "raster" | "geojson" | null {
+  const k = String(key || "").trim().toLowerCase()
+  if (!k || !asset || typeof asset !== "object") { return null }
+  const href = String(asset.href || "").trim()
+  if (!href) { return null }
+  const roles = Array.isArray(asset.roles) ? asset.roles.map((r: any) => String(r).toLowerCase()) : []
+  if (roles.includes("thumbnail") || roles.includes("overview") || k.includes("thumbnail") || k.includes("overview")) {
+    return null
+  }
+  const pathL = href.split("?")[0].toLowerCase()
+  const badExts = [".hdf", ".h4", ".h5", ".nc", ".zip", ".png", ".jpg", ".jpeg", ".docx", ".doc", ".pdf", ".gpkg", ".csv", ".xlsx", ".qml", ".xml", ".txt", ".json"]
+  if (badExts.some((ext) => pathL.endsWith(ext))) { return null }
+  const typeL = String(asset.type || "").toLowerCase()
+  if (pathL.endsWith(".geojson") || typeL.includes("geo+json")) { return "geojson" }
+  if (pathL.endsWith(".tif") || pathL.endsWith(".tiff") || typeL.includes("geotiff") || typeL.includes("image/tiff")) { return "raster" }
+  return null
+}
+
+export function hasRenderableStacAsset(item: StacItem): boolean {
+  const assets = ((item as any)?.assets || {}) as Record<string, any>
+  return Object.entries(assets).some(([k, a]) => classifyStacAssetKind(k, a) !== null)
+}
+
+export function rewriteMinioAssetUrl(href: string): string {
+  const raw = String(href || "").trim()
+  if (!raw) { return raw }
+  const m = raw.match(/^https?:\/\/(?:192\.168\.\d+\.\d+:\d+|localhost:\d+|127\.0\.0\.1:\d+|minio:\d+)\/(.*)$/i)
+  if (m) {
+    return `/api/rs-products/${m[1]}`
+  }
+  return raw
+}
+
+export async function getRepositoryCollections(): Promise<ApiResponse<StacCollection[]>> {
+  const res = await eoapiGet<{ collections?: StacCollection[] }>("/datasets/repository-collections")
+  if (!res.success || !res.data) {
+    return res as any
+  }
+  const cols = Array.isArray(res.data.collections) ? res.data.collections : []
+  return { success: true, data: cols }
+}
+
+export async function getRepositoryItems(collectionId: string): Promise<ApiResponse<StacItem[]>> {
+  const res = await eoapiGet<{ features?: StacItem[] }>(`/datasets/repository-collections/${encodeURIComponent(collectionId)}/items`)
+  if (!res.success || !res.data) {
+    return res as any
+  }
+  const items = Array.isArray(res.data.features) ? res.data.features : []
+  return { success: true, data: items }
+}
+
 export async function getCollectionsAll(params?: {
   bbox?: [number, number, number, number]
   limit?: number
@@ -1263,24 +1315,7 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
   const itemTitle = String((item as any)?.properties?.title || itemId)
 
   const rawAssets = ((item as any)?.assets || {}) as Record<string, any>
-  const entries = Object.entries(rawAssets).filter(([k, a]) => {
-    const key = String(k || "").trim()
-    if (!key) {
-      return false
-    }
-    if (!a || typeof a !== "object") {
-      return false
-    }
-    const href = String((a as any)?.href || "")
-    if (!href) {
-      return false
-    }
-    const type = String((a as any)?.type || "").toLowerCase()
-    const roles = Array.isArray((a as any)?.roles) ? (a as any).roles.map((r: any) => String(r).toLowerCase()) : []
-    const looksLikeRaster = type.includes("image/") || type.includes("geotiff") || roles.includes("data") || roles.includes("visual")
-    const looksLikePreview = roles.includes("thumbnail") || roles.includes("overview") || key.toLowerCase().includes("thumbnail")
-    return looksLikeRaster && !looksLikePreview
-  })
+  const entries = Object.entries(rawAssets).filter(([k, a]) => classifyStacAssetKind(k, a) !== null)
 
   if (!entries.length) {
     return null
@@ -1298,6 +1333,43 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
   const layers = orderedEntries.map(([assetKey, asset], idx) => {
     const key = String(assetKey)
     const assetTitle = String((asset as any)?.title || key)
+    const kind = classifyStacAssetKind(key, asset)
+    if (kind === "geojson") {
+      const geoUrl = rewriteMinioAssetUrl(String((asset as any)?.href || ""))
+      return {
+        id: safeId(`stac_layer_${datasetId}_${itemId}_${key}`),
+        name: `${itemTitle}/${assetTitle}`,
+        sourceType: "geojson" as any,
+        sourceRef: geoUrl,
+        visible: true,
+        opacity: hasMultiple ? 0.85 : 1,
+        order: baseOrder * 1000 + idx,
+        popup: "all",
+        symbol: {
+          styleOptions: {
+            color: "#fa541c",
+            opacity: 0.9,
+            width: 2.5,
+            fill: true,
+            fillColor: "#ff7a45",
+            fillOpacity: 0.35,
+            outline: true,
+            outlineColor: "#ffd591",
+            outlineWidth: 1.5,
+            pixelSize: 9,
+            clampToGround: true
+          }
+        },
+        meta: {
+          tileType: "stac-item-geojson",
+          collectionId: datasetId,
+          itemId,
+          versionId: itemId,
+          layerKey: key,
+          assetKey: key
+        }
+      } as any
+    }
     const tilesUrl = `/api/titiler/collections/${encodeURIComponent(datasetId)}/items/${encodeURIComponent(itemId)}/tiles/WebMercatorQuad/{z}/{x}/{y}?assets=${encodeURIComponent(key)}`
     const styleProfile = resolveRasterStyleProfile({
       name: `${itemTitle}/${assetTitle}`,
@@ -1592,7 +1664,6 @@ export default {
 // ============ 本地存储管理 ============
 
 const BUNDLED_YUNNAN_EQ_ID = "local_yunnan_usgs_eq"
-const BUNDLED_TIMELINE_YUNNAN_EQ_ID = "local_timeline_yunnan_eq"
 
 function bundledDemoAsset(fileName: string) {
   const base = String(import.meta.env.BASE_URL || "/")
@@ -1641,31 +1712,6 @@ function bundledEarthquakeManifest(year: number): Manifest {
     },
     layers: [bundledEarthquakeLayer(year)]
   } as Manifest
-}
-
-function bundledTimelineYunnanEarthquakeDataset() {
-  const years = [2023, 2024, 2025]
-  const revisionManifests: Record<string, Manifest> = {}
-  const revisions = years.map((year) => {
-    const revisionId = `timeline_${year}`
-    revisionManifests[revisionId] = bundledEarthquakeManifest(year)
-    return {
-      revisionId,
-      message: `${year}年云南地震观测（USGS）`,
-      createdAt: Date.parse(`${year}-12-31T00:00:00Z`)
-    }
-  })
-
-  return {
-    name: "云南地震时空演化（USGS）",
-    description: "用于时间轴演化测试的 2023—2025 年云南地震公开观测数据。",
-    tags: ["时间轴", "多时相", "USGS", "GeoJSON"],
-    visibility: "private",
-    manifest: revisionManifests.timeline_2025,
-    revisionManifests,
-    revisions,
-    createdAt: Date.parse("2023-12-31T00:00:00Z")
-  }
 }
 
 const YUNNAN_BBOX = [97.5, 21, 105.5, 32]
@@ -1916,7 +1962,6 @@ function ensureBundledDemoDatasets() {
       migrateLegacyManifest(record)
     }
     rememberDataset(saved, "local_sar_demo", { name: "合成 SAR 后向散射影像", tags: ["SAR", "栅格", "演示数据"], visibility: "private", createdAt: Date.now(), manifest: bundledSarManifest() })
-    rememberDataset(saved, BUNDLED_TIMELINE_YUNNAN_EQ_ID, bundledTimelineYunnanEarthquakeDataset())
     rememberDataset(saved, LAYER_LOADING_ACCEPTANCE_DATASET_ID, { name: "图层数据接入综合验收数据集", tags: ["图层验收", "栅格", "MVT", "公开服务"], visibility: "private", createdAt: Date.now(), manifest: bundledLayerLoadingAcceptanceManifest() })
     localStorage.setItem("eoapi_manifests", JSON.stringify(saved))
   } catch {

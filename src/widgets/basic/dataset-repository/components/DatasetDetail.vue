@@ -417,7 +417,7 @@ import shp from "shpjs"
 import { $message } from "@mars/components/mars-ui/index"
 import {
   getCollection,
-  getItemsAll,
+  getItemsAll, getRepositoryItems, hasRenderableStacAsset,
   getLatestDatasetManifest,
   getRevisionManifest,
   createImportSession,
@@ -747,14 +747,16 @@ const isStacCollection = computed(() => {
   if (hasVisibility) {
     return false
   }
+  // 后端数据库接入的仓储数据集（无 visibility 标记）统一按 STAC 集合导入
+  const isDatabaseRepo = (c.summaries as any)?.dataSource === "database"
+  const hasRenderableItem = items.value.some((it) => hasRenderableStacAsset(it))
   // 检查是否有 STAC 影像特征
   const hasRenders = (c as any)?.renders && Object.keys((c as any).renders).length > 0
   const hasItemAssets = (c as any)?.item_assets && Object.keys((c as any).item_assets).length > 0
   // 常见的遥感影像数据集命名模式
   const stacPattern = /^(MAXAR|earthquake|sentinel|landsat|copernicus|esa|nasa)/i
   const matchesStacPattern = stacPattern.test(c.id)
-  // 如果有 renders 或 item_assets，则认为是 STAC 影像数据集
-  return hasRenders || hasItemAssets || matchesStacPattern
+  return isDatabaseRepo || hasRenderableItem || hasRenders || hasItemAssets || matchesStacPattern
 })
 
 function toFiniteNumber(value: any): number | null {
@@ -1469,7 +1471,8 @@ async function loadItems() {
 
   loadingItems.value = true
   try {
-    const result = await getItemsAll(props.collectionId)
+    const isUserDataset = props.collectionId.startsWith("ds_")
+    const result = isUserDataset ? await getItemsAll(props.collectionId) : await getRepositoryItems(props.collectionId)
 
     if (result.success && result.data && Array.isArray(result.data)) {
       const toMs = (s: any) => {
@@ -1868,6 +1871,10 @@ async function handleLoadStacItem(item: StacItem) {
     $message("数据集信息不完整")
     return
   }
+  if (!item.assets?.visual) {
+    await handleLoadStacItemForImport(item, "overlay")
+    return
+  }
 
   const collectionId = collection.value.id
   const itemId = item.id
@@ -1959,7 +1966,7 @@ async function handleLoadStacItemsForImport(selectedItemIds: string[], strategy:
 
   // 过滤出用户选择的且有 visual asset 的 items
   const validItems = items.value.filter((item) =>
-    selectedItemIds.includes(item.id) && item.assets?.visual
+    selectedItemIds.includes(item.id) && hasRenderableStacAsset(item)
   )
   if (validItems.length === 0) {
     importErrorText.value = "没有可加载的影像"
@@ -2019,7 +2026,7 @@ async function handleLoadStacItemsForImport(selectedItemIds: string[], strategy:
       importedBbox.value = finalManifest.viewState?.bbox || null
 
       showImportToast.value = true
-      $message(`导入完成，已加载 ${finalManifest.layers.length} 个影像`)
+      $message(`导入完成，已加载 ${finalManifest.layers.length} 个图层`)
       recordDatasetImport(collectionId)
       setCurrentDataset({
         datasetId: collectionId,
@@ -2906,6 +2913,21 @@ async function handleImportSubmit(payload: ImportPayload) {
     // 如果是 STAC Collection 且选择了指定的切片
     if (isStacCollection.value && payload.selectedItems && payload.selectedItems.length > 0) {
       await handleLoadStacItemsForImport(payload.selectedItems, payload.strategy)
+      showImportDialog.value = false
+      return
+    }
+
+    // 如果是 STAC Collection 且按版本选择导入（如导入当前版本/最新版本），直接加载目标条目
+    if (isStacCollection.value && payload.mode === "revision") {
+      const targetId = payload.timeMode === "latest" ? items.value[0]?.id : payload.revisionId
+      const targetItem = items.value.find((x) => x.id === targetId) || items.value[0]
+      if (!targetItem) {
+        const msg = "未找到可导入的数据集条目"
+        importErrorText.value = msg
+        $message(msg)
+        return
+      }
+      await handleLoadStacItemForImport(targetItem, payload.strategy)
       showImportDialog.value = false
       return
     }
