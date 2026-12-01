@@ -12,11 +12,10 @@
         :class="{ 'is-docked': docked, 'is-dark': hostTheme === 'dark' }"
         role="dialog"
         :aria-modal="docked ? 'false' : 'true'"
-        aria-labelledby="hermes-dialog-title"
+        aria-label="CUI 桌面助手"
       >
         <header class="hermes-dialog-header">
           <div class="hermes-dialog-title-wrap">
-            <h2 id="hermes-dialog-title">Hermes Web UI</h2>
             <span v-if="docked" class="hermes-dock-badge">三端联动停靠中</span>
           </div>
           <div class="hermes-dialog-actions">
@@ -217,7 +216,9 @@ onBeforeUnmount(() => {
 .hermes-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 3200;
+  /* Reserve the highest page layer for CUI, including its backdrop in both modes.
+     Ordinary panels, menus and business dialogs must stay below this value. */
+  z-index: 2147483647;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -285,12 +286,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.hermes-dialog-header h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .hermes-dock-badge {

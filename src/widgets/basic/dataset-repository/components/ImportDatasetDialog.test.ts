@@ -52,7 +52,8 @@ function mountDialog() {
               <div class="modal-title">{{ title }}</div>
               <button class="ok-btn" @click="$emit('ok')">{{ okText }}</button>
               <button class="cancel-btn" @click="$emit('cancel')">{{ cancelText }}</button>
-              <slot />
+              <div class="modal-body-top"><slot name="bodyTop" /></div>
+              <div class="modal-body"><slot /></div>
             </div>
           `
         },
@@ -63,7 +64,7 @@ function mountDialog() {
           props: ["label"],
           template: "<label class='a-form-item'><span>{{ label }}</span><slot /></label>"
         },
-        "a-radio-group": { template: "<div class='a-radio-group'><slot /></div>" },
+        "a-radio-group": { props: ["disabled"], template: "<div class='a-radio-group' :data-disabled='disabled'><slot /></div>" },
         "a-radio": {
           props: ["value"],
           template: "<span class='a-radio'><slot /></span>"
@@ -101,6 +102,23 @@ describe("ImportDatasetDialog", () => {
         ]
       }
     })
+  })
+
+  it("keeps source switching outside the scrolling body and locks it during import", async () => {
+    const wrapper = mountDialog()
+    await flushUi()
+
+    const source = wrapper.get(".modal-body-top .a-radio-group")
+    expect(source.text()).toContain("版本导入")
+    expect(source.text()).toContain("第三方平台同步")
+    expect(wrapper.get(".modal-body").text()).not.toContain("导入来源")
+    expect(source.attributes("data-disabled")).toBe("false")
+
+    await wrapper.setProps({ importing: true })
+    expect(source.attributes("data-disabled")).toBe("true")
+    await wrapper.setProps({ importing: false })
+    expect(source.attributes("data-disabled")).toBe("false")
+    wrapper.unmount()
   })
 
   it("submits saved revision mode with selected revision id", async () => {

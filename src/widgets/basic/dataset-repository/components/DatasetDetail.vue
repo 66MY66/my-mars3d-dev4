@@ -14,18 +14,7 @@
       </a-button>
       <div class="toolbar-actions">
         <!-- 主操作：导入使用 -->
-        <a-dropdown v-if="collection" :disabled="items.length === 0">
-          <a-button type="primary" size="small" :disabled="items.length === 0">
-            导入使用 ▼
-          </a-button>
-          <template #overlay>
-            <a-menu @click="handleImportMenuClick">
-              <a-menu-item key="current">导入当前版本</a-menu-item>
-              <a-menu-item key="select">选择版本导入...</a-menu-item>
-            </a-menu>
-          </template>
-        </a-dropdown>
-        <a-button v-else type="primary" size="small" disabled>
+        <a-button type="primary" size="small" :disabled="!collection || items.length === 0" @click="openImportDialog()">
           导入使用
         </a-button>
         <!-- 次要操作 -->
@@ -2189,16 +2178,6 @@ async function handleClearImport() {
   })
   $message(`已清除 ${groupIds.length} 个导入分组${deletedArtifacts ? `，删除 ${deletedArtifacts} 个附件` : ""}`)
   window.dispatchEvent(new CustomEvent("mars3d_layersChanged"))
-}
-
-// 工具栏下拉菜单事件处理
-function handleImportMenuClick(e: { key: string }) {
-  if (e.key === "current") {
-    openImportDialog()
-  } else if (e.key === "select") {
-    // 打开导入对话框，让用户选择版本
-    openImportDialog()
-  }
 }
 
 function handleMoreMenuClick(e: { key: string }) {

@@ -8,6 +8,19 @@
     @ok="handleOk"
     @cancel="handleCancel"
   >
+    <template #bodyTop>
+      <a-form layout="vertical" class="import-source-form">
+        <a-form-item label="导入来源">
+          <a-radio-group v-model:value="sourceMode" :disabled="importing" class="import-source-options">
+            <a-radio value="revision">版本导入</a-radio>
+            <a-radio value="local">本地文件上传</a-radio>
+            <a-radio value="api">API 接口拉取</a-radio>
+            <a-radio value="thirdparty">第三方平台同步</a-radio>
+          </a-radio-group>
+          <div class="layer-pick-hint">四种方式互斥，切换来源会自动清空上一来源的输入内容</div>
+        </a-form-item>
+      </a-form>
+    </template>
     <a-alert v-if="errorText" type="error" :message="errorText" show-icon style="margin-bottom: 10px" />
     <div v-if="importing && progressText" class="import-progress">
       <div class="import-progress__head">
@@ -25,16 +38,6 @@
       </div>
     </div>
     <a-form layout="vertical" class="import-use-form">
-      <a-form-item label="导入来源">
-        <a-radio-group v-model:value="sourceMode">
-          <a-radio value="revision">版本导入</a-radio>
-          <a-radio value="local">本地文件上传</a-radio>
-          <a-radio value="api">API 接口拉取</a-radio>
-          <a-radio value="thirdparty">第三方平台同步</a-radio>
-        </a-radio-group>
-        <div class="layer-pick-hint">四种方式互斥，切换来源会自动清空上一来源的输入内容</div>
-      </a-form-item>
-
       <a-form-item label="导入策略">
         <a-radio-group v-model:value="strategy">
           <a-radio value="overlay">叠加（不覆盖现有）</a-radio>
@@ -81,14 +84,20 @@
           <a-spin size="small" tip="加载图层列表..." />
         </div>
         <a-empty v-else-if="treeData.length === 0" :description="layerTreeEmptyText" :image-style="{ height: '60px' }" />
-        <a-tree
-          v-else
-          checkable
-          :tree-data="treeData"
-          v-model:checkedKeys="checkedKeys"
-          v-model:expandedKeys="expandedKeys"
-          :fieldNames="{ title: 'title', key: 'key', children: 'children' }"
-        />
+        <div v-else class="import-layer-tree">
+          <a-tree
+            block-node
+            checkable
+            :tree-data="treeData"
+            v-model:checkedKeys="checkedKeys"
+            v-model:expandedKeys="expandedKeys"
+            :fieldNames="{ title: 'title', key: 'key', children: 'children' }"
+          >
+            <template #title="{ title }">
+              <span class="layer-pick-title" :title="title">{{ title }}</span>
+            </template>
+          </a-tree>
+        </div>
         <div class="layer-pick-hint">不勾选时全部导入但先不显示；勾选后只立刻显示勾选的图层</div>
       </a-form-item>
       </template>
@@ -964,7 +973,8 @@ function handleCancel() {
 
 <style scoped>
 /* 同层级标题：在默认约 14px 基础上 +2px → 16px */
-.import-use-form :deep(.ant-form-item-label > label) {
+.import-use-form :deep(.ant-form-item-label > label),
+.import-source-form :deep(.ant-form-item-label > label) {
   height: auto;
   font-size: 16px;
   font-weight: 600;
@@ -987,6 +997,58 @@ function handleCancel() {
   bottom: 0;
   height: 1px;
   background: var(--popup-border, rgba(23, 35, 61, 0.12));
+}
+
+.import-source-form :deep(.ant-form-item) {
+  margin-bottom: 0;
+}
+
+.import-source-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+}
+
+.import-use-form :deep(.ant-form-item-control),
+.import-use-form :deep(.ant-form-item-control-input-content) {
+  min-width: 0;
+}
+
+.import-layer-tree {
+  width: 100%;
+  min-width: 0;
+}
+
+.import-layer-tree :deep(.ant-tree-treenode) {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 4px;
+  box-sizing: border-box;
+}
+
+/* Keep expanders and checkboxes aligned, with narrower hierarchical indents. */
+.import-layer-tree :deep(.ant-tree-switcher),
+.import-layer-tree :deep(.ant-tree-indent-unit) {
+  width: 20px;
+}
+
+.import-layer-tree :deep(.ant-tree-checkbox) {
+  flex: 0 0 auto;
+  margin-inline: 0 8px;
+}
+
+.import-layer-tree :deep(.ant-tree-node-content-wrapper) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.import-layer-tree :deep(.ant-tree-title),
+.layer-pick-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .layer-pick-actions {

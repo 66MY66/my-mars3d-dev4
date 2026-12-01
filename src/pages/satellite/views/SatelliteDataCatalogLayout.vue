@@ -59,7 +59,7 @@
     <!-- 主内容区 -->
     <a-row class="catalog-main-row" :gutter="16">
       <!-- 左侧：三级目录树 -->
-      <a-col :span="9">
+      <a-col :span="6">
         <a-card title="📂 目录结构" class="catalog-tree-card" :bordered="false">
           <template #extra>
             <a-button size="small" type="link" @click="toggleExpandAll">
@@ -68,6 +68,7 @@
           </template>
           <div class="catalog-tree-scroll">
             <a-tree
+              block-node
               v-model:expanded-keys="expandedKeys"
               :tree-data="catalogTree"
               :selected-keys="selectedKeys"
@@ -87,7 +88,7 @@
                     v-else
                     style="color: #8c8c8c; margin-right: 6px"
                   />
-                  <span :class="{ 'tree-root-label': node.level === 1 }">{{ node.title }}</span>
+                  <span class="tree-node-label" :class="{ 'tree-root-label': node.level === 1 }" :title="node.title">{{ node.title }}</span>
                   <span v-if="node.isCategory" class="tree-sub-count">
                     ({{ node.childCatalogCount || 0 }}类)
                   </span>
@@ -102,50 +103,38 @@
       </a-col>
 
       <!-- 右侧：目录详情与关联数据 -->
-      <a-col :span="15">
+      <a-col :span="18">
         <a-card v-if="currentCatalog" class="catalog-panel-card" :bordered="false">
           <template #title>
             <InfoCircleOutlined /> 目录详情
           </template>
 
-          <a-descriptions :column="2" bordered>
-            <a-descriptions-item label="目录ID">{{ currentCatalog.key }}</a-descriptions-item>
-            <a-descriptions-item label="目录名称">{{ currentCatalog.title }}</a-descriptions-item>
-            <a-descriptions-item label="层级">{{ getLevelName(currentCatalog.level) }}</a-descriptions-item>
-            <a-descriptions-item label="关联元数据数">{{ currentCatalog.count || 0 }}</a-descriptions-item>
-            <a-descriptions-item v-if="currentCatalog.isCategory" label="包含数据目录">
-              {{ currentCatalog.childCatalogCount || 0 }} 个
-            </a-descriptions-item>
-            <a-descriptions-item v-if="currentCatalog.isCategory" label="分类路径">
-              {{ currentCatalog.categoryPath || currentCatalog.title }}
-            </a-descriptions-item>
-            <a-descriptions-item v-if="!currentCatalog.isCategory" label="所属分类">
-              {{ currentCatalog.categoryPath || "—" }}
-            </a-descriptions-item>
-            <a-descriptions-item v-if="!currentCatalog.isCategory" label="目录说明">
-              {{ currentCatalog.description || "—" }}
+          <a-descriptions class="catalog-details" :column="{ xs: 1, sm: 2, xl: 3 }" bordered>
+            <a-descriptions-item v-for="field in catalogDetails" :key="field.label" :label="field.label">
+              <span class="catalog-detail-value" :title="String(field.value)">{{ field.value }}</span>
             </a-descriptions-item>
           </a-descriptions>
 
           <!-- 关联的元数据列表 -->
           <div class="metadata-section">
-            <div style="margin-bottom: 16px; display: flex; justify-content: space-between">
+            <div class="metadata-section-header">
               <h3>📄 关联元数据列表</h3>
               <a-button size="small" type="primary" @click="showAssociateDialog">添加关联</a-button>
             </div>
 
-            <div class="metadata-table-scroll">
+            <div ref="metadataScroll" class="metadata-table-scroll">
               <a-table
                 :columns="metadataColumns"
-                :data-source="associatedMetadata"
-                :pagination="paginationConfig"
+                :data-source="pagedMetadata"
+                :pagination="false"
+                table-layout="fixed"
                 :loading="loading"
                 row-key="metadataId"
                 size="small"
               >
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'dataName'">
-                    <span class="metadata-ellipsis">{{ metadataDisplayName(record) }}</span>
+                    <span class="metadata-ellipsis" :title="metadataDisplayName(record)">{{ metadataDisplayName(record) }}</span>
                   </template>
                   <template v-else-if="column.key === 'dataType'">
                     <a-tag :color="record.dataType === '光学' ? 'green' : 'orange'">
@@ -165,6 +154,14 @@
                   </template>
                 </template>
               </a-table>
+            </div>
+            <div class="metadata-pagination">
+              <a-pagination
+                v-bind="paginationConfig"
+                :disabled="loading"
+                :show-total="total => `共 ${total} 条`"
+                @change="handleMetadataPageChange"
+              />
             </div>
           </div>
         </a-card>
@@ -291,12 +288,12 @@ export default {
 
       associatedMetadata: [],
       metadataColumns: [
-        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 170 },
-        { title: "数据名称", dataIndex: "title", key: "dataName", width: 170 },
-        { title: "所属目录", dataIndex: "collectionId", key: "collectionId", width: 150 },
-        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 90 },
-        { title: "数据介绍", key: "description", width: 200 },
-        { title: "关联时间", dataIndex: "associateTime", key: "associateTime", width: 160 },
+        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 140, ellipsis: true },
+        { title: "数据名称", dataIndex: "title", key: "dataName", width: "24%" },
+        { title: "所属目录", dataIndex: "collectionId", key: "collectionId", width: 120, ellipsis: true },
+        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 88 },
+        { title: "数据介绍", key: "description" },
+        { title: "关联时间", dataIndex: "associateTime", key: "associateTime", width: 164, ellipsis: true },
         { title: "操作", key: "operation", width: 140 }
       ],
 
@@ -334,6 +331,27 @@ export default {
     }
   },
   computed: {
+    pagedMetadata() {
+      const { current, pageSize } = this.paginationConfig
+      const start = (current - 1) * pageSize
+      return this.associatedMetadata.slice(start, start + pageSize)
+    },
+    catalogDetails() {
+      const node = this.currentCatalog
+      if (!node) { return [] }
+      return [
+        { label: "目录ID", value: node.key || "—" },
+        { label: "目录名称", value: node.title || "—" },
+        { label: "层级", value: this.getLevelName(node.level) },
+        { label: "关联元数据数", value: node.count || 0 },
+        node.isCategory
+          ? { label: "包含数据目录", value: `${node.childCatalogCount || 0} 个` }
+          : { label: "所属分类", value: node.categoryPath || "—" },
+        node.isCategory
+          ? { label: "分类路径", value: node.categoryPath || node.title || "—" }
+          : { label: "目录说明", value: node.description || "—" }
+      ]
+    },
     rowSelection() {
       return {
         selectedRowKeys: this.selectedMetadataKeys,
@@ -348,6 +366,12 @@ export default {
     this.loadCatalogs()
   },
   methods: {
+    handleMetadataPageChange(page, pageSize) {
+      const sizeChanged = pageSize !== this.paginationConfig.pageSize
+      this.paginationConfig.pageSize = pageSize
+      this.paginationConfig.current = sizeChanged ? 1 : page
+      this.$refs.metadataScroll?.scrollTo?.({ top: 0 })
+    },
     async loadCatalogs(showSuccess = false) {
       this.loading = true
       try {
@@ -588,7 +612,7 @@ export default {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 20px;
+  padding: 16px;
   background: #f0f2f5;
   display: flex;
   flex-direction: column;
@@ -600,7 +624,7 @@ export default {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 16px;
-    padding: 20px;
+    padding: 16px;
     background: white;
     border-radius: 4px;
 
@@ -613,8 +637,11 @@ export default {
     }
 
     .header-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
       button {
-        margin-left: 8px;
+        margin-left: 0;
       }
     }
   }
@@ -632,6 +659,7 @@ export default {
 
   > .ant-col {
     display: flex;
+    min-width: 0;
     min-height: 0;
     height: 100%;
   }
@@ -646,9 +674,12 @@ export default {
 
   :deep(.ant-card-head) {
     flex: 0 0 auto;
+    min-height: 48px;
+    padding: 0 16px;
   }
 
   :deep(.ant-card-body) {
+    padding: 16px;
     min-height: 0;
     flex: 1 1 auto;
     display: flex;
@@ -659,23 +690,52 @@ export default {
 
 .catalog-tree-card {
   :deep(.ant-card-head-title) {
-    overflow: visible;
-    flex-shrink: 0;
+    min-width: 0;
+    padding: 12px 0;
+  }
+
+  :deep(.ant-card-extra) {
+    margin-left: 8px;
+    padding: 12px 0;
   }
 }
 
 .catalog-tree-scroll {
   flex: 1 1 0;
   min-height: 0;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
+
+  :deep(.ant-tree-node-content-wrapper) {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  :deep(.ant-tree-title) {
+    display: block;
+    min-width: 0;
+  }
 }
 
 .tree-node-title {
-  display: inline-flex;
+  display: flex;
+  min-width: 0;
   align-items: center;
   white-space: nowrap;
+
+  > :deep(.anticon),
+  > :deep(.ant-tag) {
+    flex-shrink: 0;
+  }
+}
+
+.tree-node-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tree-root-label {
@@ -683,6 +743,7 @@ export default {
 }
 
 .tree-sub-count {
+  flex-shrink: 0;
   margin-left: 4px;
   font-size: 12px;
   color: #8c8c8c;
@@ -691,6 +752,47 @@ export default {
 .catalog-panel-card {
   :deep(.ant-descriptions) {
     flex: 0 0 auto;
+  }
+}
+
+.catalog-details {
+  :deep(.ant-descriptions-view table) {
+    table-layout: fixed;
+  }
+
+  :deep(.ant-descriptions-row > th),
+  :deep(.ant-descriptions-row > td) {
+    box-sizing: border-box;
+    height: 44px;
+    padding: 10px 12px;
+    line-height: 22px;
+  }
+
+  :deep(.ant-descriptions-item-label) {
+    width: 112px;
+    white-space: nowrap;
+  }
+}
+
+.catalog-detail-value {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metadata-section-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
   }
 }
 
@@ -707,19 +809,59 @@ export default {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+
+  :deep(.ant-table-wrapper) {
+    min-width: 1050px;
+  }
+
+  :deep(.ant-table-cell) {
+    vertical-align: middle;
+  }
+
+  :deep(.ant-table-thead > tr > th) {
+    white-space: nowrap;
+  }
+
+  :deep(.ant-table-thead) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
+
+.metadata-pagination {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border-light, #e5e6eb);
+
+  :deep(.ant-pagination) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 0;
+    margin: 0;
+  }
+
+  :deep(.ant-pagination-options),
+  :deep(.ant-pagination-options-quick-jumper) {
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .metadata-ellipsis {
-  display: inline-block;
-  max-width: 150px;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .metadata-description {
-  display: inline-block;
-  max-width: 180px;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -727,5 +869,23 @@ export default {
 
 .metadata-description-empty {
   color: #bfbfbf;
+}
+
+@media (max-width: 900px) {
+  .satellite-catalog-page .content-header {
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .catalog-main-row > .ant-col:first-child {
+    flex: 0 0 30%;
+    max-width: 30%;
+  }
+
+  .catalog-main-row > .ant-col:last-child {
+    flex: 0 0 70%;
+    max-width: 70%;
+  }
 }
 </style>

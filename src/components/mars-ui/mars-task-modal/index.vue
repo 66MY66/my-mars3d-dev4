@@ -27,6 +27,9 @@
               <span aria-hidden="true">×</span>
             </button>
           </div>
+          <div v-if="$slots.bodyTop" class="task-popover-body-top">
+            <slot name="bodyTop"></slot>
+          </div>
           <div class="task-popover-body">
             <slot></slot>
           </div>
@@ -299,6 +302,14 @@ export default {
   color: inherit;
   font-size: 18px;
   line-height: 1;
+}
+
+.task-popover-body-top {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: var(--popup-body-padding);
+  background: var(--bg-elevated, #fff);
+  border-bottom: 1px solid var(--popup-border);
 }
 
 .task-popover-body {
