@@ -15,7 +15,7 @@ describe("China active faults layer", () => {
       id: 101001,
       pid: 101,
       type: "geojson",
-      url: "http://192.168.10.15:9002/rs-products/spatial/china-faults/active_faults.geojson",
+      url: "/api/rs-products/rs-products/spatial/china-faults/active_faults.geojson",
       show: false,
       flyTo: true,
       symbol: {

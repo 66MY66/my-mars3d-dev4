@@ -52,6 +52,7 @@ vi.mock("../workspace/serialize", () => ({ serializeWorkspace }))
 vi.mock("../workspace/restore", () => ({ restoreWorkspace }))
 
 vi.mock("../services/eoapi-datasets", () => ({
+  getRepositoryCollections: vi.fn(async () => ({ success: true, data: [collection] })),
   getCollectionsAll: vi.fn(async () => ({ success: true, data: [collection] })),
   getLatestDatasetManifest: vi.fn(async () => ({
     success: true,
@@ -65,7 +66,7 @@ vi.mock("../services/eoapi-datasets", () => ({
 vi.mock("../services/eoapi-client", () => ({ resolveEoapiHref: (url: string) => url }))
 vi.mock("../services/eoapi-i18n", () => ({
   ensureEoapiI18nConfig: vi.fn(async () => null),
-  pickCollectionText: vi.fn(() => "")
+  pickCollectionText: vi.fn(() => ({ title: collection.title, description: collection.description }))
 }))
 vi.mock("../services/dataset-metrics", () => ({
   getDatasetMetric: () => ({ browseCount: 0, importCount: 0, favorite: false }),
@@ -77,18 +78,23 @@ vi.mock("../services/dataset-metrics", () => ({
   toggleDatasetFavorite: vi.fn(() => false)
 }))
 vi.mock("../services/cover-cache", () => ({
-  getOrCreateBboxCover: vi.fn(),
+  getOrCreateBboxCover: vi.fn(async () => "data:image/png;base64,fallback"),
   getPersistedDatasetCover: vi.fn(async () => null),
-  setPersistedDatasetCover: vi.fn()
+  setPersistedDatasetCover: vi.fn(async () => {}),
+  getServerCover: vi.fn(async () => null),
+  fetchServerCover: vi.fn(async () => null),
+  putServerCover: vi.fn(async () => {})
 }))
 vi.mock("../services/eoapi-config", () => ({ eoApiConfig: { autoSync: false } }))
 vi.mock("../services/dataset-sync", () => ({ onDatasetSync: () => () => {} }))
 
 const DatasetEntry = (await import("./DatasetEntry.vue")).default
+const { getRepositoryCollections } = await import("../services/eoapi-datasets")
 
 describe("DatasetEntry cover preview", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getRepositoryCollections).mockResolvedValue({ success: true, data: [collection] } as any)
     let coverIndex = 0
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       Reflect.apply(callback, window, [0])
@@ -103,6 +109,73 @@ describe("DatasetEntry cover preview", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it.each([
+    { before: 21, after: 20, from: 2, to: 1, count: 20 },
+    { before: 41, after: 21, from: 3, to: 2, count: 1 },
+    { before: 41, after: 40, from: 2, to: 2, count: 20 },
+    { before: 21, after: 0, from: 2, to: 1, count: 0 }
+  ])("keeps pagination valid when $before records become $after", async ({ before, after, from, to, count }) => {
+    const records = Array.from({ length: before }, (_, i) => ({ ...collection, id: `dataset_${i}` }))
+    vi.mocked(getRepositoryCollections).mockResolvedValue({ success: true, data: records } as any)
+    const wrapper = shallowMount(DatasetEntry, {
+      global: {
+        stubs: {
+          ...Object.fromEntries([
+            "AButton", "AInput", "ASelect", "ASelectOption", "ASpin", "AEmpty", "ATag", "MarsIcon", "MarsTaskModal"
+          ].map((name) => [name, true])),
+          APagination: {
+            name: "APagination",
+            props: ["current", "total"],
+            emits: ["update:current", "change"],
+            template: '<div class="pagination-control" :data-current="current" :data-total="total" />'
+          }
+        }
+      }
+    })
+    try {
+      await flushPromises()
+      const control = wrapper.findComponent({ name: "APagination" })
+      control.vm.$emit("update:current", from)
+      await nextTick()
+      expect(wrapper.get(".pagination-control").attributes("data-current")).toBe(String(from))
+      vi.mocked(getRepositoryCollections).mockResolvedValue({ success: true, data: records.slice(0, after) } as any)
+      await (wrapper.vm as any).reload()
+      await flushPromises()
+      expect(wrapper.findAll(".dataset-card")).toHaveLength(count)
+      if (after > 0) {
+        expect(wrapper.get(".pagination-control").attributes("data-current")).toBe(String(to))
+        expect(wrapper.find(".empty-state").exists()).toBe(false)
+      } else {
+        expect((wrapper.vm as any).$.setupState.page).toBe(1)
+        expect(wrapper.find(".empty-state").exists()).toBe(true)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it("keeps the fallback after its successful load instead of retrying a broken primary", async () => {
+    const wrapper = shallowMount(DatasetEntry, {
+      global: {
+        stubs: Object.fromEntries([
+          "AButton", "AInput", "ASelect", "ASelectOption", "ASpin", "AEmpty",
+          "ATag", "APagination", "MarsIcon", "MarsTaskModal"
+        ].map((name) => [name, true]))
+      }
+    })
+    await flushPromises()
+    const image = wrapper.get(".cover-img")
+    await image.trigger("error")
+    await flushPromises()
+    expect(image.attributes("src")).toBe("data:image/png;base64,fallback")
+    Object.defineProperties(image.element, {
+      naturalWidth: { value: 640 }, naturalHeight: { value: 360 }
+    })
+    await image.trigger("load")
+    expect(image.attributes("src")).toBe("data:image/png;base64,fallback")
+    wrapper.unmount()
   })
 
   it("shows upload and locate text actions while keeping the list cover preview open", async () => {

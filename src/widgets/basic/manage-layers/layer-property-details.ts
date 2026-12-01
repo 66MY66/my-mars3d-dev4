@@ -188,6 +188,28 @@ export function buildProfiledLayerPropertySections(layer: any): LayerPropertySec
     ])
   }
 
+  if (profile === "building-damage-heatmap" && layer.type === "mvt") {
+    return cleanSections([
+      { title: "基本信息", fields: basicFields(layer) },
+      {
+        title: "数据信息",
+        fields: [
+          { label: "数据内容", value: "房屋损毁评估矢量" },
+          { label: "展示方式", value: "MVT 矢量瓦片 / TiPG" },
+          { label: "数据格式", value: "Mapbox Vector Tile（MVT）" }
+        ]
+      },
+      {
+        title: "要素信息",
+        fields: [
+          { label: "房屋数量", value: layer.featureCount },
+          { label: "几何类型", value: layer.geometryType }
+        ]
+      },
+      { title: "数据说明", fields: [{ label: "数据标识", value: layer.collection }, { label: "更新时间", value: layer.updatedAt }] }
+    ])
+  }
+
   if (profile === "building-damage-heatmap") {
     return cleanSections([
       {
@@ -217,7 +239,7 @@ export function buildProfiledLayerPropertySections(layer: any): LayerPropertySec
           { label: "波段", value: "Band 1" },
           { label: "数据类型", value: "Float32" },
           { label: "数值范围", value: "0～2.983392" },
-          { label: "房屋数量", value: "15,792 栋" },
+          { label: "房屋数量", value: layer.featureCount ?? (layer.itemId?.includes("fake_damage10") ? "84 栋" : undefined) },
           { label: "评估区域", value: "1 个" },
           { label: "重复删除", value: "0 条" },
           { label: "分类定义", value: "0 无明显损毁；1 轻微；2 中等；3 严重；4 倒塌；9 无法判定" }
@@ -226,7 +248,7 @@ export function buildProfiledLayerPropertySections(layer: any): LayerPropertySec
       {
         title: "数据说明",
         fields: [
-          { label: "数据标识", value: "public.rs_real_building_damage（真实房屋损毁评估）" },
+          { label: "数据标识", value: layer.itemId?.includes("fake_damage10") ? "fake_damage10（测试数据）" : layer.itemId },
           { label: "渲染说明", value: "YlOrRd 色带；0 值透明，数值越大颜色越红" },
           { label: "模型版本", value: "GLM-5.3-Flash" },
           { label: "质量状态", value: "影像正常、分类有效，未启用无影像模式" },

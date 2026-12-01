@@ -1,3 +1,4 @@
+import { nextTick } from "vue"
 import { mount } from "@vue/test-utils"
 import { describe, expect, it, vi } from "vitest"
 
@@ -46,7 +47,7 @@ function setWindowWidth(w: number) {
 }
 
 describe("ShellLayout responsive", () => {
-  it("updates sidebar expanded width by breakpoints", async () => {
+  it("keeps expanded width fixed and collapses below the compact breakpoint", async () => {
     const raf = window.requestAnimationFrame
     Object.defineProperty(window, "requestAnimationFrame", {
       value: (cb: FrameRequestCallback) => {
@@ -56,6 +57,8 @@ describe("ShellLayout responsive", () => {
       configurable: true
     })
 
+    const storedCollapsed = localStorage.getItem("sidebar_collapsed")
+    localStorage.setItem("sidebar_collapsed", "0")
     setWindowWidth(1366)
     const ShellLayout = (await import("@/shell/ShellLayout.vue")).default
     const wrapper = mount(ShellLayout, {
@@ -63,18 +66,37 @@ describe("ShellLayout responsive", () => {
       global: { stubs: { TopModulesDropdown: { template: "<div></div>" } } }
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("144px")
+    try {
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("240px")
 
-    setWindowWidth(1920)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("176px")
+      setWindowWidth(1920)
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("240px")
 
-    setWindowWidth(2560)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("208px")
+      setWindowWidth(2560)
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-expanded-width")).toBe("240px")
 
-    wrapper.unmount()
-    Object.defineProperty(window, "requestAnimationFrame", { value: raf, configurable: true })
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-visible-width")).toBe("240px")
+      setWindowWidth(1365)
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-visible-width")).toBe("64px")
+      setWindowWidth(1366)
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-visible-width")).toBe("240px")
+      await wrapper.setProps({ sidebarWidth: 320 })
+      setWindowWidth(1024)
+      await nextTick()
+      expect((wrapper.element as HTMLElement).style.getPropertyValue("--sidebar-visible-width")).toBe("320px")
+    } finally {
+      wrapper.unmount()
+      if (storedCollapsed === null) {
+        localStorage.removeItem("sidebar_collapsed")
+      } else {
+        localStorage.setItem("sidebar_collapsed", storedCollapsed)
+      }
+      Object.defineProperty(window, "requestAnimationFrame", { value: raf, configurable: true })
+    }
   })
 })

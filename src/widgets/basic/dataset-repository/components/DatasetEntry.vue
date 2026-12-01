@@ -665,6 +665,11 @@ async function handleCoverImgLoad(collection: StacCollection, e: Event): Promise
     await handleCoverImgError(collection)
     return
   }
+  // A successful fallback does not mean the primary URL has recovered.
+  // Keep its failure record until that primary image itself loads successfully.
+  if (img.getAttribute("src") !== computePrimaryCoverUrl(collection)) {
+    return
+  }
   if (brokenCoverById.value[collection.id]) {
     const nextBroken = { ...brokenCoverById.value }
     delete nextBroken[collection.id]
@@ -881,6 +886,11 @@ watch([filteredCollections, sortKey, quickTab, page, metricsRefreshKey], () => {
 const pagedCollections = computed(() => {
   const start = (page.value - 1) * pageSize
   return filteredCollections.value.slice(start, start + pageSize)
+})
+
+watch(() => filteredCollections.value.length, (total) => {
+  const lastPage = Math.max(1, Math.ceil(total / pageSize))
+  page.value = Math.min(page.value, lastPage)
 })
 
 const emptyText = computed(() => {

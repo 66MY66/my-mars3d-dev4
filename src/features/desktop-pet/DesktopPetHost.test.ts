@@ -1,9 +1,11 @@
-import { mount } from "@vue/test-utils"
+import { enableAutoUnmount, mount } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nextTick } from "vue"
 import DesktopPetHost from "./DesktopPetHost.vue"
 import { commandBus } from "@/core/commandBus"
-import { protocolVersion } from "@/cui-bridge/protocol"
+import { satelliteChannel, satelliteProtocolVersion } from "@/cui-bridge/protocol"
+
+enableAutoUnmount(afterEach)
 
 describe("DesktopPetHost", () => {
   function pointerEvent(type: string, init: MouseEventInit, pointerId = 7) {
@@ -86,10 +88,12 @@ describe("DesktopPetHost", () => {
     expect(target).toBeTruthy()
     const postSpy = vi.spyOn(target!, "postMessage").mockImplementation(() => {})
     const message = {
-      version: protocolVersion,
+      channel: satelliteChannel,
+      version: satelliteProtocolVersion,
+      instanceId: "hermes-origin-test",
       type: "cmd.execute",
       requestId: "hermes-1",
-      payload: { cmd: "ui.panel.open", args: { panel: "layer" } }
+      payload: { command: "ui.panel.open", arguments: { panel: "layer" } }
     }
 
     const attackerEvent = new MessageEvent("message", { data: message, origin: "http://attacker.example" })
@@ -105,6 +109,7 @@ describe("DesktopPetHost", () => {
 
     expect(handler).toHaveBeenCalledOnce()
     expect(postSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "cmd.result", requestId: "hermes-1" }), "http://192.168.10.15:6060")
+    wrapper.unmount()
   })
 
   it("sends host.init after the embedded CUI reports ready", async () => {

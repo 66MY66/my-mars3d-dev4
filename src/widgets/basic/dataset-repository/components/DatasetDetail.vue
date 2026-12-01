@@ -412,7 +412,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, watch, onMounted, onUnmounted, computed, nextTick } from "vue"
+import { ref, watch, onMounted, onUnmounted, onActivated, onDeactivated, computed, nextTick } from "vue"
 import shp from "shpjs"
 import { $message } from "@mars/components/mars-ui/index"
 import {
@@ -633,7 +633,37 @@ const syncHintVisible = ref(false)
 const syncHintMessage = ref("")
 let disposeDatasetSync: null | (() => void) = null
 let disposeMetadataRefresh: null | (() => void) = null
+let boundDatasetId = ""
+let detailActive = false
 let artifactWatchDisposers: Array<() => void> = []
+
+function releaseDetailSync() {
+  disposeMetadataRefresh?.()
+  disposeMetadataRefresh = null
+  const previousId = boundDatasetId
+  boundDatasetId = ""
+  if (previousId) {
+    disconnectDatasetSync(previousId)
+  }
+}
+
+function bindDetailSync() {
+  const datasetId = detailActive ? String(props.collectionId || "").trim() : ""
+  if (datasetId === boundDatasetId) {
+    return
+  }
+  releaseDetailSync()
+  if (!datasetId) {
+    return
+  }
+  boundDatasetId = datasetId
+  disposeMetadataRefresh = registerMetadataRefresher(datasetId, {
+    loadCollectionDetail: () => loadCollectionDetail(false),
+    loadArtifacts,
+    loadItems
+  })
+  connectDatasetSync(datasetId)
+}
 
 async function handleSyncRefresh() {
   try {
@@ -1105,15 +1135,15 @@ const hasImportedGroup = computed(() => {
 })
 
 // 加载数据集详情
-async function loadCollectionDetail() {
+async function loadCollectionDetail(loadRelated: unknown = true) {
+  let success = false
   loading.value = true
   try {
     const result = await getCollection(props.collectionId)
 
     if (result.success && result.data) {
       collection.value = result.data
-      // 加载 Items 列表
-      await loadItems()
+      success = loadRelated === false ? true : await loadItems()
     } else {
       collection.value = null
       items.value = []
@@ -1129,7 +1159,11 @@ async function loadCollectionDetail() {
   }
 
   recordDatasetBrowse(props.collectionId)
-  loadArtifacts().catch(() => {})
+  if (loadRelated !== false) {
+    const artifactsSuccess = await loadArtifacts()
+    success = success && artifactsSuccess
+  }
+  return success
 }
 
 async function loadArtifacts() {
@@ -1137,12 +1171,17 @@ async function loadArtifacts() {
   if (!datasetId) {
     artifacts.value = []
     resetArtifactWatchers([])
-    return
+    return false
   }
   artifactsLoading.value = true
   try {
     const res = await getArtifacts({ datasetId, limit: 50 })
-    artifacts.value = res.success && Array.isArray(res.data) ? res.data : []
+    if (!res.success || !Array.isArray(res.data)) {
+      artifacts.value = []
+      resetArtifactWatchers([])
+      return false
+    }
+    artifacts.value = res.data
     resetArtifactWatchers(artifacts.value)
     const direct = resolveCoverUrlFromCollection(collection.value)
     if (!direct) {
@@ -1153,9 +1192,11 @@ async function loadArtifacts() {
         coverUrl.value = resolveEoapiHref(href)
       }
     }
+    return true
   } catch {
     artifacts.value = []
     resetArtifactWatchers([])
+    return false
   } finally {
     artifactsLoading.value = false
   }
@@ -1467,7 +1508,7 @@ async function downloadPreviewCover() {
 
 // 加载 Items 列表
 async function loadItems() {
-  if (!props.collectionId) { return }
+  if (!props.collectionId) { return false }
 
   loadingItems.value = true
   try {
@@ -1492,12 +1533,15 @@ async function loadItems() {
       items.value = []
       selectedItem.value = null
       $message(result.message || "加载条目失败")
+      return false
     }
+    return true
   } catch (error: any) {
     console.error("[eoAPI] 加载 Items 失败:", error)
     items.value = []
     selectedItem.value = null
     $message("加载条目失败")
+    return false
   } finally {
     loadingItems.value = false
   }
@@ -3368,6 +3412,7 @@ function formatTemporalExtent(interval: (string | null)[]): string {
 
 // 监听 props 变化
 watch(() => props.collectionId, () => {
+  bindDetailSync()
   loadCollectionDetail()
 })
 
@@ -3414,15 +3459,11 @@ onMounted(() => {
   ensureEoapiI18nConfig().then((cfg) => {
     i18nConfig.value = cfg
   }).catch(() => {})
-  disposeMetadataRefresh = registerMetadataRefresher(props.collectionId, {
-    loadCollectionDetail,
-    loadArtifacts,
-    loadItems
-  })
+  detailActive = true
+  bindDetailSync()
   loadCollectionDetail()
-  connectDatasetSync(props.collectionId)
   disposeDatasetSync = onDatasetSync((detail: DatasetSyncDetail) => {
-    const dsId = String(props.collectionId || "")
+    const dsId = boundDatasetId
     if (!dsId) {
       return
     }
@@ -3431,9 +3472,11 @@ onMounted(() => {
     }
     if (detail.reason === "artifact") {
       refreshMetadata({ datasetId: dsId, reason: "artifact" }).then(() => {
+        if (boundDatasetId !== dsId) { return }
         syncHintMessage.value = "检测到附件更新，已自动刷新"
         syncHintVisible.value = true
       }).catch(() => {
+        if (boundDatasetId !== dsId) { return }
         syncHintMessage.value = "附件刷新失败，可手动重试"
         syncHintVisible.value = true
       })
@@ -3441,9 +3484,11 @@ onMounted(() => {
     }
     if (["saved", "revision", "import", "refresh", "delete", "fork", "share"].includes(detail.reason)) {
       refreshMetadata({ datasetId: dsId, reason: detail.reason as any }).then(() => {
+        if (boundDatasetId !== dsId) { return }
         syncHintMessage.value = "检测到数据集更新，已自动刷新"
         syncHintVisible.value = true
       }).catch(() => {
+        if (boundDatasetId !== dsId) { return }
         syncHintMessage.value = "元数据刷新失败，可手动重试"
         syncHintVisible.value = true
       })
@@ -3454,12 +3499,21 @@ onMounted(() => {
   })
 })
 
+onActivated(() => {
+  detailActive = true
+  bindDetailSync()
+})
+
+onDeactivated(() => {
+  detailActive = false
+  releaseDetailSync()
+})
+
 onUnmounted(() => {
-  disconnectDatasetSync(props.collectionId)
+  detailActive = false
+  releaseDetailSync()
   disposeDatasetSync?.()
   disposeDatasetSync = null
-  disposeMetadataRefresh?.()
-  disposeMetadataRefresh = null
   resetArtifactWatchers([])
   disposeMetricWatch?.()
   disposeMetricWatch = null

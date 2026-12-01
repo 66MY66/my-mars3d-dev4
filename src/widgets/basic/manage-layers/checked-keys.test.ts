@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { checkedKeysForLayerTree, descendantLeafKeys, mergeCheckedKeysWithVisibleLayers, resolveInitialCheckedKeys } from "./checked-keys"
+import { checkedKeysForLayerTree, descendantLeafKeys, groupCheckDisplay, mergeCheckedKeysWithVisibleLayers, resolveInitialCheckedKeys } from "./checked-keys"
 
 describe("resolveInitialCheckedKeys", () => {
   it("inherits currently visible layers when no persisted selection exists", () => {
@@ -65,5 +65,16 @@ describe("checkedKeysForLayerTree", () => {
   it("resolves a group click to its leaf layers", () => {
     expect(descendantLeafKeys(tree[0].children[0])).toEqual(["boundary", "events"])
     expect(descendantLeafKeys(tree[0].children[0].children[0].children[0])).toEqual(["boundary"])
+  })
+
+  it("shows a full check or half check on groups without treating virtual roots as checkable", () => {
+    expect(groupCheckDisplay(tree, ["boundary"])).toEqual({
+      checked: ["boundary"],
+      halfChecked: ["vector-group", "import-group"]
+    })
+    expect(groupCheckDisplay(tree, ["boundary", "events"])).toEqual({
+      checked: ["boundary", "events", "vector-group", "import-group"],
+      halfChecked: []
+    })
   })
 })

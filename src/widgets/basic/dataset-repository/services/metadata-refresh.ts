@@ -47,18 +47,14 @@ export async function refreshMetadata(context: MetadataRefreshContext = {}) {
 
   invalidateMetadataCache(context)
 
-  const reason = context.reason || "manual"
-  if (reason === "artifact") {
-    await Promise.allSettled([
-      handlers.loadArtifacts?.(),
-      handlers.loadCollectionDetail?.()
-    ])
-  } else {
-    await Promise.allSettled([
-      handlers.loadItems?.(),
-      handlers.loadCollectionDetail?.(),
-      handlers.loadArtifacts?.()
-    ])
+  const loaders = context.reason === "artifact"
+    ? [handlers.loadArtifacts, handlers.loadCollectionDetail]
+    : [handlers.loadItems, handlers.loadCollectionDetail, handlers.loadArtifacts]
+  // Defer invocation so synchronous throws are settled alongside async failures.
+  const results = await Promise.allSettled(loaders.map((load) => Promise.resolve().then(() => load?.())))
+  const failed = results.find((result) => result.status === "rejected" || result.value === false)
+  if (failed) {
+    throw failed.status === "rejected" ? failed.reason : new Error("元数据刷新失败，请重试")
   }
 
   invalidatedDatasets.delete(datasetId)

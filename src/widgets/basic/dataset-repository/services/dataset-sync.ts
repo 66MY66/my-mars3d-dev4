@@ -154,6 +154,7 @@ function openDatasetSyncSocket(datasetId: string, isReconnect: boolean) {
     const socket = new WebSocket(resolveDatasetSyncWsUrl(datasetId))
     datasetSyncSocket = socket
     socket.onopen = () => {
+      if (datasetSyncSocket !== socket) { return }
       reconnectAttempt = 0
       clearReconnectTimer()
       emitDatasetSyncStatus({
@@ -164,9 +165,11 @@ function openDatasetSyncSocket(datasetId: string, isReconnect: boolean) {
       })
     }
     socket.onmessage = (event) => {
+      if (datasetSyncSocket !== socket) { return }
       handleSocketMessage(datasetId, String(event.data || ""))
     }
     socket.onerror = () => {
+      if (datasetSyncSocket !== socket) { return }
       emitDatasetSyncStatus({
         datasetId,
         status: "error",
@@ -175,6 +178,8 @@ function openDatasetSyncSocket(datasetId: string, isReconnect: boolean) {
       })
     }
     socket.onclose = () => {
+      // A previous dataset's delayed close must not clear the current socket.
+      if (datasetSyncSocket !== socket) { return }
       datasetSyncSocket = null
       if (manualClose || socketDatasetId !== datasetId) {
         emitDatasetSyncStatus({

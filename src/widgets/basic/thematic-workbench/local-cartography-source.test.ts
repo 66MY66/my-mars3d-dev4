@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { emptyDbtDocument, readDbtDocument, inspectDbtDocument } from "./dbt116-standard"
 import { referenceGridStyle, referenceGridSummary, validateSourceReferenceGrid, type SourceReferenceGrid } from "./source-reference-grid"
@@ -10,23 +8,40 @@ import { businessStandardLayer } from "./business-standard-layer"
 
 const bounds = { west: 100, south: 28, east: 104, north: 31 }
 const grid: SourceReferenceGrid = { width: 2, height: 2, bounds, crs: "EPSG:4024", values: [0, 9, null, 1], sourceWindow: [0, 0, 2, 2], unit: "原始值（单位未注明）" }
-const catalog: { sources: LocalSource[] } = JSON.parse(readFileSync("public/data/local-cartography/catalog.json", "utf8"))
-const thermal = catalog.sources.find(s => s.id === "thermal")!
-const frames = JSON.parse(readFileSync("public/data/local-cartography/thermal-frames.json", "utf8")).frames
-describe("extracted project cartography sources", () => {
-  it("checks every committed data product against the catalogue fingerprint", () => {
-    expect(catalog.sources).toHaveLength(5)
-    for (const source of catalog.sources) { expect(createHash("sha256").update(readFileSync(`public/${source.url}`)).digest("hex")).toBe(source.sha256) }
-    expect(createHash("sha256").update(readFileSync(`public/${thermal.nativeForecastUrl}`)).digest("hex")).toBe(thermal.nativeForecastSha256)
-    expect(frames).toHaveLength(150)
-  })
-  it("retains every independently decoded GRIB message with its real nonrectangular coordinates and unit", () => {
-    const forecasts = JSON.parse(readFileSync(`public/${thermal.nativeForecastUrl}`, "utf8")).forecasts
-    expect(forecasts).toHaveLength(180)
-    expect(forecasts.every((f: any) => f.points.length === 515 && f.gridType === "reduced_gg" && f.unit === "K" && f.radiusMetres === 6367470)).toBe(true)
-    expect(forecasts[0].points[0]).toEqual({ lon: 128.7, lat: 34.36938397087891, value: 293.8045654296875 })
-    expect(forecasts.some((f: any) => f.date === "2026-07-23")).toBe(true)
-  })
+// Small deterministic unit-test fixture, not a substitute for real source products.
+const thermal: LocalSource = {
+  id: "thermal-fixture",
+  name: "温度测试样本",
+  kind: "thermal",
+  role: "temperature",
+  crs: "EPSG:4326",
+  source: "unit-test fixture",
+  sourceSha256: "a".repeat(64),
+  url: "fixture.json",
+  sha256: "b".repeat(64),
+  bounds: { west: 128.5, south: 30.5, east: 132.5, north: 34.5 },
+  notice: "仅用于算法测试",
+  processing: "测试样本",
+  unit: "°C"
+}
+const frames = [{
+  id: "fixture-frame",
+  date: "2026-06-13",
+  passName: "fixture",
+  utcHour: 1.5,
+  forecastStep: 0,
+  observationFile: "fixture",
+  observationSha256: "c".repeat(64),
+  points: Array.from({ length: 10 }, (_, i) => ({
+    lon: 129 + i % 4,
+    lat: 34 - Math.floor(i / 4),
+    observedC: 20,
+    forecastC: 17.451,
+    differenceC: -2.549
+  }))
+}]
+
+describe("local cartography algorithms", () => {
   it("uses integer source windows, preserving overlap rather than filling the AOI", () => {
     const crop = sourcePixelWindow(bounds, 400, 300, { west: 99, south: 30, east: 101, north: 32 })
     expect(crop).toEqual({ window: [0, 0, 100, 100], width: 100, height: 100, bounds: { west: 100, south: 30, east: 101, north: 31 } })
@@ -53,10 +68,11 @@ describe("extracted project cartography sources", () => {
     expect(() => readDbtDocument({ ...document, usage: "operational", reference: undefined })).toThrow("独立参考")
     expect(() => readDbtDocument({ ...document, crs: "EPSG:4490" })).toThrow("坐标不一致")
   })
-  it("loads actual temperature report frames with valid UTC and preserves missing source cells", () => {
+  it("loads temperature fixture frames with valid UTC and preserves missing source cells", () => {
     const document = thermalDocument(thermal, frames[0], "observedC")
     expect(document.metadata.observedAt).toBe("2026-06-13T01:30:00.000Z")
-    expect(readBusinessDocument(document).features).toHaveLength(10)
+    expect(document.features).toHaveLength(10)
+    expect(() => readBusinessDocument(document)).toThrow("合成测试")
     const scene = renderTemplateDocument("raster-ramp", document, thermal.bounds, { field: "value" })
     expect(scene.rows).toHaveLength(10)
     expect(scene.features).toHaveLength(16)
@@ -64,7 +80,7 @@ describe("extracted project cartography sources", () => {
     expect(scene.features.filter(f => f.properties.noData).every(f => f.properties.value === null)).toBe(true)
     expect(scene.legend.at(-1)?.label).toContain("缺测")
     expect(() => renderTemplateDocument("raster-ramp", document, bounds)).toThrow("没有匹配数据")
-    expect(() => businessStandardLayer({ id: "ref", name: "温度", document }, "population")).toThrow("参考数据")
+    expect(() => businessStandardLayer({ id: "ref", name: "温度", document }, "population")).toThrow("合成测试")
   })
   it("keeps report forecast-minus-observation direction and never fabricates a Z score", () => {
     const document = thermalDocument(thermal, frames[0], "differenceC")

@@ -2,6 +2,7 @@
  * 我的仓库 - 地图业务层
  */
 import * as mars3d from "mars3d"
+import { persistSession, removePersistedSession } from "../current-task/map"
 import type { Manifest } from "../dataset-repository/types/eoapi-types"
 import { restoreWorkspace } from "../dataset-repository/workspace"
 import { serializeWorkspace } from "../dataset-repository/workspace/serialize"
@@ -103,6 +104,18 @@ export async function openLocalDataset(payload: {
       drawIdPrefix: prefix,
       clearExistingDrawFeatures: false
     })
+    const detail = {
+        datasetId: payload.datasetId,
+        groupId: parentId,
+        openedAt,
+        source: "my-repository" as const,
+        groupName: `我的仓库/${payload.datasetName}`,
+        layerIdPrefix: prefix,
+        manifest
+    }
+    // Persist even when the current-task widget has never been mounted.
+    persistSession(detail)
+    window.dispatchEvent(new CustomEvent("mars3d:session-persist", { detail }))
     emitSessionChange()
   } catch (e) {
     activeSession = null
@@ -116,7 +129,8 @@ export async function undoOpen(): Promise<boolean> {
     return false
   }
 
-  const snapshot = activeSession.snapshot
+  const session = activeSession
+  const snapshot = session.snapshot
   activeSession = null
 
   try {
@@ -129,6 +143,11 @@ export async function undoOpen(): Promise<boolean> {
       flyDuration: 0.6,
       clearExistingDrawFeatures: true
     })
+    const groupId = String(session.layerParentId || "")
+    removePersistedSession(groupId)
+    window.dispatchEvent(new CustomEvent("mars3d:session-remove", {
+      detail: { groupId, source: "my-repository" }
+    }))
     emitSessionChange()
   } catch (e) {
     emitSessionChange()

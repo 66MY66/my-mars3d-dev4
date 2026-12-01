@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const restoreWorkspace = vi.fn(() => Promise.resolve())
+const removePersistedSession = vi.fn()
+const persistSession = vi.fn()
+const restoreWorkspace = vi.fn(async (map: any, _manifest: any, options: any) => {
+  // The real replace strategy removes all business layers before restoring the snapshot.
+  if (options.strategy === "replace") {
+    map.getLayers({ basemaps: false }).forEach((layer: any) => map.removeLayer(layer, true))
+  }
+})
 const serializeWorkspace = vi.fn(() => ({ layers: [], viewState: { bbox: [100, 20, 101, 21] } }))
 
 class MockGroupLayer {
@@ -25,6 +32,8 @@ vi.mock("mars3d", () => ({
     GroupLayer: MockGroupLayer
   }
 }))
+
+vi.mock("../current-task/map", () => ({ removePersistedSession, persistSession }))
 
 vi.mock("../dataset-repository/workspace", () => ({
   restoreWorkspace
@@ -81,6 +90,7 @@ describe("my-repository/map", () => {
 
     expect(restoreWorkspace).toHaveBeenCalledTimes(1)
     expect(persisted).toHaveLength(1)
+    expect(persistSession).toHaveBeenCalledWith(expect.objectContaining({ datasetId: "ds-1", groupId: "myrepo_group_ds-1_1234" }))
     expect(persisted[0]).toMatchObject({
       datasetId: "ds-1",
       groupId: "myrepo_group_ds-1_1234",
@@ -113,11 +123,38 @@ describe("my-repository/map", () => {
     }
 
     expect(restoreWorkspace).toHaveBeenCalledTimes(2)
+    expect(removePersistedSession).toHaveBeenCalledWith("myrepo_group_ds-2_4321")
     expect(removed).toHaveLength(1)
     expect(removed[0]).toMatchObject({
       groupId: "myrepo_group_ds-2_4321",
       source: "my-repository"
     })
+  })
+
+  it("does not persist a session when opening fails", async () => {
+    onMounted(createMapFixture() as any)
+    restoreWorkspace.mockRejectedValueOnce(new Error("open failed"))
+    const persisted = vi.fn()
+    window.addEventListener("mars3d:session-persist", persisted)
+    try {
+      await expect(openLocalDataset({
+        datasetId: "failed", datasetName: "失败", manifest: { layers: [] } as any, timeMode: "saved"
+      })).rejects.toThrow("open failed")
+      expect(persisted).not.toHaveBeenCalled()
+      expect(persistSession).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("mars3d:session-persist", persisted)
+    }
+  })
+
+  it("keeps the persisted session when undo fails", async () => {
+    onMounted(createMapFixture() as any)
+    await openLocalDataset({
+      datasetId: "failed-undo", datasetName: "失败", manifest: { layers: [] } as any, timeMode: "saved"
+    })
+    restoreWorkspace.mockRejectedValueOnce(new Error("undo failed"))
+    await expect(undoOpen()).rejects.toThrow("undo failed")
+    expect(removePersistedSession).not.toHaveBeenCalled()
   })
 
   it("removes stale my-repository layers after undo restores snapshot", async () => {

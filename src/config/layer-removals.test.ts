@@ -73,10 +73,16 @@ describe("layer menu removals", () => {
   })
 
   it("keeps retired-menu data sources available to non-menu features", () => {
-    const raw = JSON.stringify(config)
-    expect(raw).toContain("S2_NDVI_Yunnan_2023_COG.tif")
-    expect(raw).toContain("S2_NDVI_trend_COG.tif")
-    expect(raw).toContain("CMIP6_daily_GISS-E2-1-G_tas")
+    const source = config.layers.find((layer) => layer.name === "地表温度 (GISS-E2-1-G)")
+    expect(source).toMatchObject({
+      type: "wms",
+      url: "/api/titiler/collections/CMIP6_daily_GISS-E2-1-G_tas/WMTSCapabilities.xml"
+    })
+    const snapshot = structuredClone(config.layers)
+    const visibleLayers = removeRetiredLayers(config.layers)
+    expect(visibleLayers.some((layer) => layer.name === source?.name)).toBe(false)
+    expect(config.layers).toEqual(snapshot)
+    expect(config.layers).toContain(source)
   })
 
   it("removes the requested directory trees from the runtime map configuration", () => {

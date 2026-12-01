@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import config from "../../../../public/config/config.json"
 import { buildProfiledLayerPropertySections } from "./layer-property-details"
 
 describe("road centerline property details", () => {
@@ -27,6 +28,31 @@ describe("road centerline property details", () => {
 })
 
 describe("building damage heatmap property details", () => {
+  it("describes real MVT without borrowing raster metadata", () => {
+    const layer = config.layers.find((item) => item.id === 802001)!
+    const sections = buildProfiledLayerPropertySections({ ...layer, ...layer.metadata })
+    expect(sections.map((section) => section.title)).toEqual(["基本信息", "数据信息", "要素信息", "数据说明"])
+    const fields = sections.flatMap((section) => section.fields)
+    expect(fields).toContainEqual({ label: "房屋数量", value: "15,792" })
+    expect(fields).toContainEqual({ label: "所属集合", value: "public.rs_real_building_damage" })
+    expect(fields).toContainEqual({ label: "展示方式", value: "MVT 矢量瓦片 / TiPG" })
+    for (const obsolete of ["COG", "300 × 300", "2.983392", "fake_damage10", "GLM-5.3-Flash"]) {
+      expect(JSON.stringify(fields)).not.toContain(obsolete)
+    }
+    const withoutCount = buildProfiledLayerPropertySections({ type: "mvt", detailProfile: "building-damage-heatmap" })
+    expect(withoutCount.flatMap((section) => section.fields).some((field) => field.label === "房屋数量")).toBe(false)
+  })
+
+  it("omits unknown raster building counts and prioritizes supplied counts", () => {
+    const fixture = { type: "xyz", detailProfile: "building-damage-heatmap", itemId: "unknown-assessment" }
+    const counts = (layer: any) => buildProfiledLayerPropertySections(layer)
+      .flatMap((section) => section.fields).filter((field) => field.label === "房屋数量")
+    expect(counts(fixture)).toEqual([])
+    expect(counts({ ...fixture, featureCount: 0 })).toEqual([{ label: "房屋数量", value: 0 }])
+    expect(counts({ ...fixture, itemId: "HD-fake_damage10-01a19a99", featureCount: "100" }))
+      .toEqual([{ label: "房屋数量", value: "100" }])
+  })
+
   it("builds four data-backed property groups", () => {
     const sections = buildProfiledLayerPropertySections({
       id: 802001,

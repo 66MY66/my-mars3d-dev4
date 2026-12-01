@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils"
+import { enableAutoUnmount, mount } from "@vue/test-utils"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nextTick } from "vue"
 
@@ -6,21 +6,9 @@ const messageSpy = vi.fn()
 const connectDatasetSync = vi.fn()
 const disconnectDatasetSync = vi.fn()
 const getJobs = vi.fn()
-const getJob = vi.fn()
 const getJobResult = vi.fn()
-const cancelJob = vi.fn()
-const retryJob = vi.fn()
 const getDirectoryLocks = vi.fn()
 const upsertDirectoryLock = vi.fn()
-const pickThematicExportArtifact = vi.fn()
-const buildThematicExportFilename = vi.fn(() => "专题图-job_1.pdf")
-const downloadThematicArtifact = vi.fn()
-const resolveThematicServiceName = vi.fn((job: any) => job?.publishParams?.name || "")
-const resolveThematicServiceDescription = vi.fn((job: any) => job?.publishParams?.description || "")
-const canAddServiceRefToMap = vi.fn(() => true)
-const copyServiceRefUrl = vi.fn(async () => true)
-const openServiceRefUrl = vi.fn(() => true)
-const isLikely3DServiceRef = vi.fn(() => false)
 const addGeoJsonLayer = vi.fn(() => ({ id: "thematics_job_1" }))
 const addXyzLayer = vi.fn(() => ({ id: "thematics_job_1" }))
 const ensureGroupLayer = vi.fn()
@@ -90,6 +78,7 @@ vi.mock("./map", () => {
     eventTarget,
     getMap: vi.fn(() => null),
     getAllLayers: vi.fn(() => []),
+    collectVisibleLayerIds: vi.fn(() => new Set()),
     listDatasetSessions: vi.fn(() => [
       {
         datasetId: "ds-ct",
@@ -156,10 +145,7 @@ vi.mock("../dataset-repository/services/eoapi-directory-locks", () => ({
 
 vi.mock("../dataset-repository/services/eoapi-thematics", () => ({
   getJobs,
-  getJob,
-  getJobResult,
-  cancelJob,
-  retryJob
+  getJobResult
 }))
 
 vi.mock("../dataset-repository/services/eoapi-config", () => ({
@@ -199,21 +185,6 @@ vi.mock("../dataset-repository/services/layer-id", () => ({
   normalizeLayerIdToken: vi.fn((id: string) => id)
 }))
 
-vi.mock("../dataset-repository/services/thematic-export", () => ({
-  pickThematicExportArtifact,
-  buildThematicExportFilename,
-  downloadThematicArtifact,
-  resolveThematicServiceName,
-  resolveThematicServiceDescription
-}))
-
-vi.mock("../dataset-repository/services/service-ref", () => ({
-  canAddServiceRefToMap,
-  copyServiceRefUrl,
-  openServiceRefUrl,
-  isLikely3DServiceRef
-}))
-
 vi.mock("../dataset-repository/workspace/restore", () => ({
   restoreWorkspace: vi.fn()
 }))
@@ -251,6 +222,15 @@ vi.mock("@/components/Dataset/DatasetImportModal.vue", () => ({
   }
 }))
 
+vi.mock("./thematic-publications", () => ({
+  DEFAULT_PUBLICATION_DATASET: "local_thematic_publications",
+  TASK_PUBLICATION_EVENT: "mars3d:task-publication-saved",
+  listTaskPublications: vi.fn(async () => []),
+  readTaskPublication: vi.fn()
+}))
+
+enableAutoUnmount(afterEach)
+
 const CurrentTask = (await import("./index.vue")).default
 
 function mountCurrentTask() {
@@ -262,6 +242,8 @@ function mountCurrentTask() {
     global: {
       stubs: {
         teleport: true,
+        "mars-dialog": { template: "<div><slot name='title' /><slot name='headerRight' /><slot /></div>" },
+        "mars-switch": { props: ["checked"], template: "<button role='switch' :aria-checked='checked' />" },
         transition: false,
         "a-tooltip": { template: "<span><slot /></span>" },
         "a-tag": { template: "<span><slot /></span>" },
@@ -379,9 +361,6 @@ describe("current-task/index.vue", () => {
         }
       ]
     })
-    getJob.mockResolvedValue({ success: true, data: null })
-    cancelJob.mockResolvedValue({ success: true, data: { success: true } })
-    retryJob.mockResolvedValue({ success: true, data: { jobId: "job_1" } })
     getJobResult.mockResolvedValue({
       success: true,
       data: {
@@ -426,7 +405,7 @@ describe("current-task/index.vue", () => {
     const wrapper = mountCurrentTask()
     await flushUi()
 
-    expect(getBodyText()).toContain("只读：关")
+    expect(wrapper.get("[role=switch]").attributes("aria-checked")).toBe("false")
 
     window.dispatchEvent(new CustomEvent("mars3d_alertConfirmed", {
       detail: {
@@ -438,9 +417,9 @@ describe("current-task/index.vue", () => {
     await flushUi()
 
     expect(messageSpy).toHaveBeenCalledWith("任务目录已锁定：告警已定稿：测试区域")
-    expect(getBodyText()).toContain("只读：开")
-    expect(findBodyButton("批量显示")?.disabled).toBe(true)
-    expect(findBodyButton("批量隐藏")?.disabled).toBe(true)
+    expect(wrapper.get("[role=switch]").attributes("aria-checked")).toBe("true")
+    expect(getBodyText()).toContain("只读中")
+    expect(wrapper.get(".layers-tree").attributes("draggable")).toBe("false")
 
     wrapper.unmount()
   })
@@ -448,13 +427,6 @@ describe("current-task/index.vue", () => {
   it("supports thematic preview, add-to-map, locate and export in lightweight mode", async () => {
     const openSpy = vi.fn()
     vi.stubGlobal("open", openSpy)
-    pickThematicExportArtifact.mockReturnValue({
-      artifactId: "art_pdf",
-      name: "专题图.pdf",
-      type: "report",
-      url: "data:application/pdf;charset=utf-8,pdf",
-      mime: "application/pdf"
-    })
     const wrapper = mountCurrentTask()
     await flushUi()
 
@@ -470,15 +442,14 @@ describe("current-task/index.vue", () => {
     refreshBtn!.click()
     await flushUi()
 
-    expect(getBodyText()).toContain("local_mock_template")
+    expect(wrapper.get(".thematic-job-header .job-title").text()).toBe("local")
 
-    const jobItem = wrapper.find(".job-item")
+    const jobItem = wrapper.find(".thematic-job-header")
     await jobItem.trigger("click")
     await flushUi()
 
     expect(getJobResult).toHaveBeenCalledWith("job_1")
-    expect(getBodyText()).toContain("专题服务A")
-    expect(getBodyText()).toContain("这是服务简介")
+    expect(wrapper.findAll(".thematic-artifact")).toHaveLength(3)
 
     const previewBtn = findBodyButton("预览")
     expect(previewBtn).toBeTruthy()
@@ -491,9 +462,7 @@ describe("current-task/index.vue", () => {
     expect(addBtn).toBeTruthy()
     addBtn!.click()
     await flushUi()
-    expect(ensureGroupLayer).toHaveBeenCalledWith("eoapi_group_ds-ct_1000__thematics", "专题图", "eoapi_group_ds-ct_1000")
-    expect(addGeoJsonLayer).toHaveBeenCalled()
-    expect(setLayerPid).toHaveBeenCalledWith("thematics_job_1", "eoapi_group_ds-ct_1000__thematics")
+    expect(addGeoJsonLayer).toHaveBeenCalledWith("thematics_job_1", { type: "FeatureCollection", features: [] }, { name: "专题服务" })
     expect(messageSpy).toHaveBeenCalledWith("已上图", "success")
 
     const locateBtn = findButtonIn(".service-actions", "定位")
@@ -501,30 +470,15 @@ describe("current-task/index.vue", () => {
     locateBtn!.click()
     expect(flyToBbox).toHaveBeenCalledWith([100, 20, 101, 21], 1.2)
 
-    const copyBtn = findButtonIn(".service-actions", "复制链接")
-    expect(copyBtn).toBeTruthy()
-    copyBtn!.click()
-    await flushUi()
-    expect(copyServiceRefUrl).toHaveBeenCalled()
-
-    const openBtn = findButtonIn(".service-actions", "打开")
-    expect(openBtn).toBeTruthy()
-    openBtn!.click()
-    expect(openServiceRefUrl).toHaveBeenCalled()
-
     const exportBtn = findButtonIn(".service-actions", "导出")
     expect(exportBtn).toBeTruthy()
     exportBtn!.click()
-    expect(pickThematicExportArtifact).toHaveBeenCalledWith(expect.any(Array), "pdf")
-    expect(buildThematicExportFilename).toHaveBeenCalled()
-    expect(downloadThematicArtifact).toHaveBeenCalledWith(expect.objectContaining({
-      artifactId: "art_pdf"
-    }), "专题图-job_1.pdf")
+    expect(openSpy).toHaveBeenCalledWith("data:text/plain;charset=utf-8,export", "_blank")
 
     wrapper.unmount()
   })
 
-  it("supports thematic cancel and retry actions", async () => {
+  it("selects thematic jobs across states and collapses and expands results", async () => {
     getJobs.mockResolvedValue({
       success: true,
       data: [
@@ -551,8 +505,6 @@ describe("current-task/index.vue", () => {
         createdAt: Date.now()
       }
     })
-    cancelJob.mockResolvedValue({ success: true, data: { success: true } })
-    retryJob.mockResolvedValue({ success: true, data: { jobId: "job_failed" } })
 
     const wrapper = mountCurrentTask()
     await flushUi()
@@ -562,26 +514,25 @@ describe("current-task/index.vue", () => {
     thematicToggle!.click()
     await flushUi()
 
-    const jobItems = wrapper.findAll(".job-item")
-    expect(jobItems.length).toBeGreaterThan(0)
+    const jobItems = wrapper.findAll(".thematic-job-header")
+    expect(jobItems).toHaveLength(2)
+    expect(getJobs).toHaveBeenCalledWith({ datasetId: "ds-ct", limit: 50, offset: 0 })
 
-    await jobItems[jobItems.length - 1].trigger("click")
+    await jobItems[1].trigger("click")
     await flushUi()
+    expect(getJobResult).toHaveBeenLastCalledWith("job_failed")
+    expect(wrapper.findAll(".thematic-job-block")[1].classes()).toContain("active")
+    expect(wrapper.find(".job-detail-panel").exists()).toBe(true)
 
-    const retryBtn = findBodyButton("重试")
-    expect(retryBtn).toBeTruthy()
-    retryBtn!.click()
-    await flushUi()
-    expect(retryJob).toHaveBeenCalledWith("job_failed")
+    await wrapper.get("[aria-label='收起生成结果']").trigger("click")
+    expect(wrapper.find(".job-detail-panel").exists()).toBe(false)
+    await wrapper.get("[aria-label='展开生成结果']").trigger("click")
+    expect(wrapper.find(".job-detail-panel").exists()).toBe(true)
 
     await jobItems[0].trigger("click")
     await flushUi()
-
-    const cancelBtn = findBodyButton("取消")
-    expect(cancelBtn).toBeTruthy()
-    cancelBtn!.click()
-    await flushUi()
-    expect(cancelJob).toHaveBeenCalledWith("job_running")
+    expect(getJobResult).toHaveBeenLastCalledWith("job_running")
+    expect(wrapper.findAll(".thematic-job-block")[0].classes()).toContain("active")
 
     wrapper.unmount()
   })

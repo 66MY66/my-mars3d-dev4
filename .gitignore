@@ -70,3 +70,8 @@ debug-*.md
 test-results/
 e2e-test-report/
 playwright-report/
+
+# 本地部署大文件与临时备份
+/deploy/jeecg/jeecg-system-start-3.5.3.jar
+*.bak
+*.bak-*

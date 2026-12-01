@@ -143,6 +143,8 @@ const updateLayerShowOnly = vi.fn((layer: any, show: boolean) => {
 })
 const removeLayerById = vi.fn(() => true)
 const syncLayerZIndexByIds = vi.fn(() => true)
+const getCameraView = vi.fn(() => ({ lng: 100, lat: 30, alt: 1000, heading: 0, pitch: -45 }))
+const setCameraView = vi.fn()
 
 vi.mock("@mars/common/uses/use-lifecycle", () => ({
   default: vi.fn()
@@ -204,6 +206,8 @@ vi.mock("./map", () => ({
   snapshotLayerZIndex: vi.fn(() => ({ "layer-1": 1, "vector-1": 2 })),
   restoreLayerZIndex,
   removeLayerById,
+  getCameraView,
+  setCameraView,
   setLayerName: vi.fn(() => true),
   setLayerPid: vi.fn(() => true),
   flytoModelNode: vi.fn()
@@ -248,7 +252,7 @@ const stubs = {
           :key="node.key || node.id"
           class="mars-tree-node"
         >
-          <slot name="title" :id="node.id" :key="node.key" :title="node.title" :name="node.name" :checked="(checkedKeys || []).includes(String(node.key || node.id))" :hasOpacity="node.hasOpacity" :hasZIndex="node.hasZIndex" :disabled="node.disabled" />
+          <slot name="title" :id="node.id" :key="node.key" :title="node.title" :name="node.name" :checked="(Array.isArray(checkedKeys) ? checkedKeys : (checkedKeys && checkedKeys.checked) || []).map((id) => String(id)).includes(String(node.key || node.id))" :hasOpacity="node.hasOpacity" :hasZIndex="node.hasZIndex" :disabled="node.disabled" />
         </div>
       </div>
     `
@@ -390,7 +394,8 @@ describe("manage-layers/index.vue", () => {
       type: "geojson",
       hasOpacity: true,
       show: true,
-      options: { type: "geojson" }
+      options: { type: "geojson" },
+      flyTo: vi.fn()
     }
     const events = {
       id: "pref-events",
@@ -398,14 +403,16 @@ describe("manage-layers/index.vue", () => {
       type: "geojson",
       hasOpacity: true,
       show: false,
-      options: { type: "geojson" }
+      options: { type: "geojson" },
+      flyTo: vi.fn()
     }
     const vectorGroup = {
       id: "vector-group",
       name: "矢量",
       type: "group",
       show: true,
-      options: { type: "group" }
+      options: { type: "group" },
+      flyTo: vi.fn()
     }
     const importGroup = {
       id: "import-group",
@@ -440,9 +447,13 @@ describe("manage-layers/index.vue", () => {
 
     expect(vm.checkedKeys).toContain("pref-boundary")
     expect(vm.checkedKeys).not.toContain("pref-events")
+    expect(vm.treeCheckedKeys.checked).toContain("pref-boundary")
+    expect(vm.treeCheckedKeys.checked).not.toContain("vector-group")
+    expect(vm.treeCheckedKeys.halfChecked).toEqual(expect.arrayContaining(["vector-group", "import-group"]))
     expect(boundary.show).toBe(true)
     expect(events.show).toBe(false)
     expect(updateLayerShowOnly).not.toHaveBeenCalledWith(boundary, false)
+    expect(events.flyTo).not.toHaveBeenCalled()
 
     vm.checkedChange([], {
       node: { key: "pref-events", id: "pref-events", layerId: "pref-events" },
@@ -451,6 +462,8 @@ describe("manage-layers/index.vue", () => {
     expect(updateLayerShowOnly).toHaveBeenCalledWith(events, true)
     expect(events.show).toBe(true)
     expect(vm.checkedKeys).toContain("pref-events")
+    expect(events.flyTo).toHaveBeenCalledTimes(1)
+    expect(boundary.flyTo).not.toHaveBeenCalled()
 
     vm.checkedChange(["pref-boundary"], {
       node: { key: "pref-boundary", id: "pref-boundary", layerId: "pref-boundary" },
@@ -459,9 +472,59 @@ describe("manage-layers/index.vue", () => {
     expect(updateLayerShowOnly).toHaveBeenCalledWith(boundary, false)
     expect(boundary.show).toBe(false)
     expect(vm.checkedKeys).not.toContain("pref-boundary")
+    expect(boundary.flyTo).not.toHaveBeenCalled()
+
+    vm.checkedChange([], {
+      node: { key: "vector-group", id: "vector-group", layerId: "vector-group", group: true },
+      checked: true
+    })
+    expect(boundary.show).toBe(true)
+    expect(events.show).toBe(true)
+    expect(vectorGroup.flyTo).toHaveBeenCalledTimes(1)
+    expect(events.flyTo).toHaveBeenCalledTimes(1)
+    expect(vm.treeCheckedKeys.checked).toEqual(expect.arrayContaining(["pref-boundary", "pref-events", "vector-group"]))
+    expect(vm.treeCheckedKeys.halfChecked).not.toContain("vector-group")
 
     wrapper.unmount()
     vi.clearAllTimers()
+  })
+
+  it("does not move the camera when the dialog restores a widget layer", async () => {
+    layerFixture.flyTo = vi.fn()
+    layerFixture.options = { ...layerFixture.options, onWidget: "layer-thermal-evolution" }
+
+    const wrapper = mountManageLayers()
+    await flushUi()
+
+    expect(layerFixture.flyTo).not.toHaveBeenCalled()
+    expect(activate).toHaveBeenCalledWith({ name: "layer-thermal-evolution" })
+
+    wrapper.unmount()
+    delete layerFixture.flyTo
+  })
+
+  it("locates a hidden layer on double click and returns to the saved camera", async () => {
+    layerFixture.flyTo = vi.fn()
+    layerFixture.show = false
+
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const vm: any = wrapper.vm
+    const node = { id: "layer-1", key: "layer-1", checked: false }
+
+    vm.flyTo(node)
+    expect(layerFixture.flyTo).toHaveBeenCalledTimes(1)
+    expect(layerFixture.show).toBe(false)
+
+    vm.flyTo(node)
+    expect(setCameraView).toHaveBeenCalledWith({ lng: 100, lat: 30, alt: 1000, heading: 0, pitch: -45 })
+    expect(layerFixture.flyTo).toHaveBeenCalledTimes(1)
+
+    vm.flyTo({ id: "missing", key: "missing" })
+    expect(layerFixture.flyTo).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+    delete layerFixture.flyTo
   })
 
   it("keeps a visible imported layer checked when saved keys omit it", async () => {
@@ -873,7 +936,9 @@ describe("manage-layers/index.vue", () => {
     vm.deleteTargetTitle = "灾后真彩影像"
     vm.deleteDialogOpen = true
     getAllLayers.mockImplementation(() => [vectorLayerFixture])
-    getLayrsTree.mockReturnValueOnce({ tree: [] })
+    // Deletion is durable across both the immediate rebuild and queued refreshes.
+    getLayerById.mockImplementation((id: string) => String(id) === "vector-1" ? vectorLayerFixture : null)
+    getLayrsTree.mockReturnValue({ tree: [] })
 
     vm.confirmDelete()
     await flushUi()

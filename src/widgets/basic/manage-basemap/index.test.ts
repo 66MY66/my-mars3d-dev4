@@ -1,13 +1,15 @@
-import { mount } from "@vue/test-utils"
+import { flushPromises, mount } from "@vue/test-utils"
 import { nextTick } from "vue"
 import { describe, expect, it, vi } from "vitest"
 
 const updateWidget = vi.fn()
 const changeBaseMapsMock = vi.fn()
 const changeTerrainMock = vi.fn()
-const getBasemapFailureStateMock = vi.fn()
 const resetSizeToDefaultMock = vi.fn()
 const refreshBasemapMock = vi.fn()
+
+// This component test exercises UI state, not Cesium/WebGL rendering.
+vi.mock("@mars/components/mars-ui/index", () => ({ $message: vi.fn() }))
 
 vi.mock("@mars/common/uses/use-lifecycle", () => ({
   default: vi.fn()
@@ -43,20 +45,14 @@ vi.mock("./map", () => ({
   })),
   changeBaseMaps: changeBaseMapsMock,
   changeTerrain: changeTerrainMock,
-  refreshBasemap: refreshBasemapMock,
-  getBasemapFailureState: getBasemapFailureStateMock
+  refreshBasemap: refreshBasemapMock
 }))
 
 const ManageBasemap = (await import("./index.vue")).default
 
 describe("manage-basemap/index.vue", () => {
-  it("marks failed basemap card in red after switch failure", async () => {
+  it("keeps the active basemap after switch failure and allows a successful retry", async () => {
     changeBaseMapsMock.mockResolvedValue(false)
-    getBasemapFailureStateMock.mockReturnValue({
-      id: "img",
-      message: "该底图瓦片服务不可达（可能需要外网/代理）",
-      retries: 3
-    })
 
     const wrapper = mount(ManageBasemap, {
       global: {
@@ -76,13 +72,19 @@ describe("manage-basemap/index.vue", () => {
     expect(cards.length).toBe(2)
 
     await cards[1].trigger("click")
+    await flushPromises()
 
-    expect(cards[1].classes()).toContain("failed-card")
-    expect(cards[1].text()).toContain("该底图瓦片服务不可达")
     expect(cards[0].classes()).toContain("active-card")
+    expect(cards[1].classes()).not.toContain("active-card")
+    changeBaseMapsMock.mockResolvedValue(true)
+    await cards[1].trigger("click")
+    await flushPromises()
+    expect(cards[1].classes()).toContain("active-card")
+    expect(cards[0].classes()).not.toContain("active-card")
+    wrapper.unmount()
   })
 
-  it("refreshes the basemap without resetting the dialog layout", async () => {
+  it("refreshes the basemap and restores the default dialog size", async () => {
     const wrapper = mount(ManageBasemap, {
       global: {
         stubs: {
@@ -105,5 +107,6 @@ describe("manage-basemap/index.vue", () => {
 
     expect(refreshBasemapMock).toHaveBeenCalledTimes(1)
     expect(resetSizeToDefaultMock).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 })

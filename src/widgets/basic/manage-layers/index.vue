@@ -45,7 +45,7 @@
           :show-line="{ showLeafIcon: false }"
           :tree-data="treeData"
           v-model:expandedKeys="expandedKeys"
-          :checked-keys="checkedKeys"
+          :checked-keys="treeCheckedKeys"
           v-model:selectedKeys="selectedKeys"
           @check="checkedChange"
         >
@@ -63,7 +63,12 @@
                     :class="{ 'is-drag-armed': layerDragSourceKey === normalizeKey(node.key) }"
                     @dblclick="flyTo(node)"
                   >
-                    <span>{{ node.title }}</span>
+                    <span class="layer-node-label">
+                      <template v-for="(part, index) in titleParts(node.title)" :key="index">
+                        <mark v-if="part.hit" class="layer-search-hit">{{ part.text }}</mark>
+                        <template v-else>{{ part.text }}</template>
+                      </template>
+                    </span>
                     <span v-if="isNodeLocked(node)" class="layer-node-lock" :title="getNodeLockReason(node)">已锁定</span>
                   </span>
                   <template #overlay v-if="!node.disabled">
@@ -99,7 +104,7 @@
       </div>
     </div>
     <template #footer>
-      <div class="tips">提示：双击可定位视域至其所在位置；长按图层名称可拖动排序</div>
+      <div class="tips">提示：双击定位到图层范围，再次双击同一条返回原视角；长按图层名称可拖动排序</div>
     </template>
   </mars-dialog>
   <mars-dialog
@@ -219,7 +224,8 @@
 import { computed, nextTick, onUnmounted, ref, onMounted, watch, useAttrs } from "vue"
 import useLifecycle from "@mars/common/uses/use-lifecycle"
 import * as mapWork from "./map"
-import { checkedKeysForLayerTree, descendantLeafKeys, mergeCheckedKeysWithVisibleLayers, treeNodeLayerKey } from "./checked-keys"
+import { checkedKeysForLayerTree, descendantLeafKeys, groupCheckDisplay, mergeCheckedKeysWithVisibleLayers, treeNodeLayerKey } from "./checked-keys"
+import { filterLayerTree, splitHighlight } from "./layer-tree-search"
 import { useWidget } from "@mars/common/store/widget"
 import { logInfo } from "@mars/utils/mars-util"
 import { isRetiredLayerMenuEntry } from "@/config/retired-layers"
@@ -1622,8 +1628,7 @@ function applyCheckedToLayers(checkedIds: string[]) {
     const layer = mapWork.getLayerById(id)
     if (layer && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)) {
       mapWork.updateLayerShowOnly(layer, true)
-      if (!initialLocated && layer.options?.onWidget && typeof layer.flyTo === "function") {
-        layer.flyTo()
+      if (!initialLocated && layer.options?.onWidget) {
         initialLocated = true
         activate({ name: layer.options.onWidget })
         lastWidget = layer.options.onWidget
@@ -1727,38 +1732,17 @@ function normalizeText(v: any) {
   return String(v || "").trim().toLowerCase()
 }
 
-function filterTree(nodes: any[], query: string) {
-  const q = normalizeText(query)
-  if (!q) {
-    return { tree: nodes, expandKeys: [] as string[] }
-  }
-  const expandKeys: string[] = []
-  const walk = (list: any[]): any[] => {
-    const out: any[] = []
-    list.forEach((n) => {
-      const title = normalizeText(n.title)
-      const children = Array.isArray(n.children) ? n.children : []
-      const nextChildren = walk(children)
-      const hit = title.includes(q)
-      if (hit || nextChildren.length > 0) {
-        const copy = { ...n }
-        if (nextChildren.length > 0) {
-          copy.children = nextChildren
-          expandKeys.push(copy.key)
-        } else {
-          copy.children = children
-        }
-        out.push(copy)
-      }
-    })
-    return out
-  }
-  return { tree: walk(nodes), expandKeys }
-}
-
 const filtered = computed(() => {
-  return filterTree(fullTree.value, keyword.value)
+  return filterLayerTree(fullTree.value, keyword.value)
 })
+
+const treeCheckedKeys = computed(() => {
+  return groupCheckDisplay(fullTree.value, checkedKeys.value)
+})
+
+function titleParts(title: unknown) {
+  return splitHighlight(title, keyword.value)
+}
 
 watch(
   () => filtered.value,
@@ -1979,13 +1963,18 @@ function processCheckedChange(keys: unknown, e: any) {
   const keyList = Array.isArray(keys) ? keys.map((id) => String(id)) : checkedKeys.value.map((id) => String(id))
   const clickedKey = treeNodeLayerKey(source)
 
+  let turnedOn = false
   targetKeys.forEach((id) => {
     const layer = mapWork.getLayerById(id)
     if (!layer || isGroupLayer(layer) || isBasemapLayer(layer) || isRetiredLayerMenuEntry(layer, mapWork.getLayerById)) {
       return
     }
 
+    const wasShown = layer.show !== false
     const show = layerShouldShow(id, explicit, keyList)
+    if (show && !wasShown) {
+      turnedOn = true
+    }
     mapWork.updateLayerShowOnly(layer, show)
     if (!show) {
       closePropsIfTiedImageryHidden(layer.id)
@@ -2043,6 +2032,9 @@ function processCheckedChange(keys: unknown, e: any) {
     }
   })
   checkedKeys.value = Array.from(next)
+  if (turnedOn && explicit !== false) {
+    locateLayerNode(source)
+  }
 }
 
 const opcityChange = (node: any, value: string | number) => {
@@ -2276,15 +2268,22 @@ function showGroupLayers(node: any) {
     return
   }
   const childKeys = collectGroupLayerKeys(node)
+  let turnedOn = false
   childKeys.forEach((id) => {
     const layer = mapWork.getLayerById(id)
     if (layer) {
+      if (!isGroupLayer(layer) && layer.show === false) {
+        turnedOn = true
+      }
       layer.show = true
     }
   })
   const nextChecked = new Set(checkedKeys.value)
   childKeys.forEach((k) => nextChecked.add(k))
   checkedKeys.value = Array.from(nextChecked)
+  if (turnedOn) {
+    locateLayerNode(node)
+  }
   initTree()
   $message("已显示分组")
 }
@@ -2629,11 +2628,40 @@ function confirmDelete() {
   cleanupDeletedNodeState(ids)
 }
 
-function flyTo(item: any) {
-  if (item.checked) {
-    const layer = mapWork.getLayerById(item.id)
+let locateReturnKey = ""
+let locateReturnView: any = null
+
+function clearLocateReturn() {
+  locateReturnKey = ""
+  locateReturnView = null
+}
+
+function locateLayerNode(node: any) {
+  clearLocateReturn()
+  const layer = mapWork.getLayerById(node?.id ?? node?.layerId ?? node?.key)
+  if (layer && typeof layer.flyTo === "function") {
     layer.flyTo()
   }
+}
+
+function flyTo(item: any) {
+  const key = treeNodeLayerKey(item) || normalizeKey(item?.id)
+  const layer = mapWork.getLayerById(item?.id ?? item?.key)
+  if (!layer || typeof layer.flyTo !== "function") {
+    return
+  }
+  if (key && locateReturnKey === key && locateReturnView) {
+    const view = locateReturnView
+    clearLocateReturn()
+    if (typeof mapWork.setCameraView === "function") {
+      mapWork.setCameraView(view)
+    }
+    return
+  }
+  const view = typeof mapWork.getCameraView === "function" ? mapWork.getCameraView() : null
+  locateReturnKey = view && key ? key : ""
+  locateReturnView = view
+  layer.flyTo()
 }
 
 function initSceneTree(layer: any) {
@@ -3148,6 +3176,13 @@ function onClickBimLayer(event: any) {
   cursor: grab;
   user-select: none;
   touch-action: none;
+
+  .layer-search-hit {
+    padding: 0 1px;
+    color: inherit;
+    background: rgba(250, 219, 20, 0.35);
+    border-radius: 2px;
+  }
 
   &.is-drag-armed {
     cursor: grabbing;

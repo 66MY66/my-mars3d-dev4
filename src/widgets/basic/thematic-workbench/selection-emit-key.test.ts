@@ -1,12 +1,8 @@
-import { describe, expect, it, beforeAll } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
-// map.ts 顶层 import mars3d 会拉起 Cesium（jsdom 无 CanvasRenderingContext2D），
-// 先注入最小桩再动态 import 被测函数
-let cameraDigest: (map: any) => string
-beforeAll(async () => {
-  ;(globalThis as any).CanvasRenderingContext2D ||= class {}
-  ;({ cameraDigest } = await import("./map"))
-})
+// cameraDigest reads plain camera values; it does not require a WebGL engine.
+vi.mock("mars3d", () => ({ BaseClass: class {} }))
+const { cameraDigest } = await import("./map")
 
 describe("cameraDigest", () => {
   it("returns none when map or camera is missing", () => {

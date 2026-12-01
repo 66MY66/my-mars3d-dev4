@@ -14,7 +14,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.ts"],
-    exclude: ["e2e/**", "src/**/*.spec.ts"],
+    exclude: ["e2e/**", "src/**/*.spec.ts", "src/**/*.integration.test.ts"],
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],

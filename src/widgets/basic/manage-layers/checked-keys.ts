@@ -33,6 +33,7 @@ export type CheckableTreeNode = {
   layerId?: string | number
   group?: boolean
   disabled?: boolean
+  disableCheckbox?: boolean
   isBasemap?: boolean
   children?: CheckableTreeNode[]
 }
@@ -116,4 +117,59 @@ export function descendantLeafKeys(node: CheckableTreeNode | null | undefined): 
     return key ? [key] : []
   }
   return children.flatMap((child) => descendantLeafKeys(child))
+}
+
+function canShowGroupCheck(node: CheckableTreeNode | null | undefined): boolean {
+  return !!node && !isVirtualTreeNode(node) && !node.disabled && !node.disableCheckbox && !node.isBasemap
+}
+
+/**
+ * 树勾选框的外观。叶子沿用真实勾选；分组按全部子孙叶子显示全选或半选。
+ * 分组 id 只用于展示，不能写回持久化的勾选集合。
+ */
+export function groupCheckDisplay(
+  nodes: CheckableTreeNode[],
+  leafCheckedKeys: Array<string | number> | null | undefined
+): { checked: string[]; halfChecked: string[] } {
+  const selected = new Set((Array.isArray(leafCheckedKeys) ? leafCheckedKeys : []).map((id) => String(id)))
+  const checked: string[] = []
+  const halfChecked: string[] = []
+
+  const visit = (list: CheckableTreeNode[]) => {
+    ;(Array.isArray(list) ? list : []).forEach((node) => {
+      const children = Array.isArray(node?.children) ? node.children : []
+      if (children.length) {
+        visit(children)
+      }
+      const key = treeNodeLayerKey(node)
+      const leaves = descendantLeafKeys(node)
+      if (!canShowGroupCheck(node) || !key) {
+        return
+      }
+      if (!children.length) {
+        if (!node.group && selected.has(key)) {
+          checked.push(key)
+        }
+        return
+      }
+      if (!leaves.length) {
+        return
+      }
+      const onCount = leaves.filter((id) => selected.has(id)).length
+      if (onCount === 0) {
+        return
+      }
+      if (onCount === leaves.length) {
+        checked.push(key)
+      } else {
+        halfChecked.push(key)
+      }
+    })
+  }
+
+  visit(Array.isArray(nodes) ? nodes : [])
+  return {
+    checked: Array.from(new Set(checked)),
+    halfChecked: Array.from(new Set(halfChecked))
+  }
 }

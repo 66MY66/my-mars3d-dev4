@@ -14,6 +14,7 @@
     "lint": "vue-tsc --noEmit --skipLibCheck && npm run eslint",
     "eslint": "eslint \"src/**/*.{js,vue,ts}\" --fix",
     "test:unit": "vitest run --coverage",
+    "test:local-data": "vitest run --config vitest.local-data.config.ts",
     "test:e2e": "playwright test",
     "prepare": "husky install",
     "postinstall": "node scripts/postinstall.cjs"

@@ -17,3 +17,32 @@ describe("metadata-refresh", () => {
     dispose()
   })
 })
+
+
+describe("metadata refresh failures", () => {
+  it.each(["reject", "throw", "false"])("retains invalidation after %s and waits for every loader", async (mode) => {
+    let finish!: () => void
+    let completed = false
+    const failure = () => {
+      if (mode === "throw") { throw new Error("failed") }
+      return mode === "false" ? false : Promise.reject(new Error("failed"))
+    }
+    const dispose = registerMetadataRefresher("failure", {
+      loadItems: failure,
+      loadArtifacts: () => new Promise<void>((resolve) => { finish = resolve }),
+      loadCollectionDetail: () => true
+    })
+    const pending = refreshMetadata({ datasetId: "failure" }).then(() => { completed = true }, () => { completed = true })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(completed).toBe(false)
+    finish()
+    await pending
+    expect(hasInvalidatedMetadata("failure")).toBe(true)
+    dispose()
+    const retryDispose = registerMetadataRefresher("failure", { loadItems: () => true })
+    await refreshMetadata({ datasetId: "failure" })
+    expect(hasInvalidatedMetadata("failure")).toBe(false)
+    retryDispose()
+  })
+})

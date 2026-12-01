@@ -136,6 +136,24 @@ export function removeLayerById(id: string | number): boolean {
   }
 }
 
+export function getCameraView() {
+  if (!map || typeof map.getCameraView !== "function") {
+    return null
+  }
+  try {
+    return map.getCameraView()
+  } catch {
+    return null
+  }
+}
+
+export function setCameraView(view) {
+  if (!map || !view || typeof map.setCameraView !== "function") {
+    return
+  }
+  map.setCameraView(view)
+}
+
 // 更新图层勾选状态（带飞到功能）
 export function updateLayerShow(layer, show) {
   if (show) {

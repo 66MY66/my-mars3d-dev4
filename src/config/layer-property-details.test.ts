@@ -26,27 +26,28 @@ describe("structured layer property details", () => {
     expect(new Set(sheetLayers.map((layer) => layer.metadata?.sheet))).toEqual(new Set(["H48", "I48"]))
   })
 
-  it("keeps the building-damage heatmap in a visible earthquake damage assessment group", () => {
+  it("keeps the building-damage vector in a visible earthquake damage assessment group", () => {
     const layer = layers.find((item) => item.id === 802001)
     const group = layers.find((item) => item.id === 103)
     const visibleLayers = removeRetiredLayers(layers)
 
     expect(layer).toMatchObject({
       pid: 103,
-      name: "房屋损毁热力图（fake_damage10，测试数据）",
-      type: "xyz",
-      minimumLevel: 0,
-      maximumLevel: 24,
-      rectangle: { xmin: 101.5805, ymin: 26.5875, xmax: 101.5835, ymax: 26.5905 },
+      name: "震后房屋损毁评估矢量 (真实 15,792 栋)",
+      type: "mvt",
+      minimumLevel: 6,
+      maximumLevel: 20,
+      show: false,
+      flyTo: true,
+      hasOpacity: true,
+      rectangle: { xmin: 100.4, ymin: 23.3, xmax: 103.8, ymax: 31.2 },
       metadata: {
         detailProfile: "building-damage-heatmap",
-        collection: "building-damage-assessment",
-        itemId: "HD-fake_damage10-01a19a99"
+        collection: "public.rs_real_building_damage",
+        featureCount: "15,792"
       }
     })
-    expect(layer.url).toBe(
-      "/api/titiler/collections/building-damage-assessment/items/HD-fake_damage10-01a19a99/tiles/WebMercatorQuad/{z}/{x}/{y}.png?assets=data&rescale=0,2.983392&colormap_name=ylorrd"
-    )
+    expect(layer.url).toBe("/api/tipg/collections/public.rs_real_building_damage/tiles/WebMercatorQuad/{z}/{x}/{y}?f=mvt")
     expect(group).toMatchObject({ pid: 100, name: "地震灾害评估", type: "group" })
     expect(visibleLayers.some((item) => item.id === 103)).toBe(true)
     expect(visibleLayers.some((item) => item.id === 802001)).toBe(true)
@@ -73,7 +74,7 @@ describe("structured layer property details", () => {
         featureCount: "163,231"
       }
     })
-    expect(layer.url).toBe("http://192.168.10.15:5953/collections/public.rs_road_vector_build/tiles/WebMercatorQuad/{z}/{x}/{y}?f=mvt")
+    expect(layer.url).toBe("/api/tipg/collections/public.rs_road_vector_build/tiles/WebMercatorQuad/{z}/{x}/{y}?f=mvt")
     expect(layer.pid).not.toBe(1020)
   })
 })
