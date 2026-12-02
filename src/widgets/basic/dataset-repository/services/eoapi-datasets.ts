@@ -77,17 +77,77 @@ function normalizeStacHrefToProxy(href: string): string {
 }
 
 
+const NON_SPATIAL_ASSET_KEYS = new Set([
+  "metadata",
+  "report",
+  "quality_report",
+  "diff_report",
+  "table",
+  "csv",
+  "kml",
+  "qml",
+  "overview_html",
+  "overview"
+])
+
+const BUILDING_DAMAGE_QML_COLORS: Record<string, string> = {
+  0: "#00ff00",
+  1: "#ffd200",
+  2: "#ff8c00",
+  3: "#ff5000",
+  4: "#ff0000",
+  9: "#8c8c8c"
+}
+
+function buildBuildingDamageLayerSymbol() {
+  return {
+    styleOptions: {
+      color: "#ff8c00",
+      opacity: 0.72,
+      outline: true,
+      outlineColor: "#ffffff",
+      outlineWidth: 0.8,
+      clampToGround: true
+    },
+    callback: (attr: any) => {
+      const cls = String(attr?.damage_class ?? "")
+      return { color: BUILDING_DAMAGE_QML_COLORS[cls] || "#8c8c8c" }
+    }
+  }
+}
+
+function assetDefaultVisible(asset: any): boolean {
+  return typeof asset?.defaultVisible === "boolean" ? Boolean(asset.defaultVisible) : true
+}
+
+function appendRenderParams(assetKey: string, asset: any): string {
+  const qs = new URLSearchParams({ assets: assetKey })
+  const renderParams = asset?.renderParams
+  if (renderParams && typeof renderParams === "object") {
+    Object.entries(renderParams).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== "") {
+        qs.set(key, String(value))
+      }
+    })
+  }
+  return qs.toString()
+}
+
 export function classifyStacAssetKind(key: string, asset: any): "raster" | "geojson" | null {
   const k = String(key || "").trim().toLowerCase()
   if (!k || !asset || typeof asset !== "object") { return null }
+  if (NON_SPATIAL_ASSET_KEYS.has(k) || asset.skipRender === true) { return null }
   const href = String(asset.href || "").trim()
   if (!href) { return null }
   const roles = Array.isArray(asset.roles) ? asset.roles.map((r: any) => String(r).toLowerCase()) : []
-  if (roles.includes("thumbnail") || roles.includes("overview") || k.includes("thumbnail") || k.includes("overview")) {
+  if (roles.includes("thumbnail") || k.includes("thumbnail")) {
+    return null
+  }
+  if ((roles.includes("overview") || k.includes("overview")) && k !== "visual" && !roles.includes("visual")) {
     return null
   }
   const pathL = href.split("?")[0].toLowerCase()
-  const badExts = [".hdf", ".h4", ".h5", ".nc", ".zip", ".png", ".jpg", ".jpeg", ".docx", ".doc", ".pdf", ".gpkg", ".csv", ".xlsx", ".qml", ".xml", ".txt", ".json"]
+  const badExts = [".hdf", ".h4", ".h5", ".nc", ".zip", ".png", ".jpg", ".jpeg", ".docx", ".doc", ".pdf", ".gpkg", ".csv", ".xlsx", ".qml", ".xml", ".txt", ".json", ".html", ".rar"]
   if (badExts.some((ext) => pathL.endsWith(ext))) { return null }
   const typeL = String(asset.type || "").toLowerCase()
   if (pathL.endsWith(".geojson") || typeL.includes("geo+json")) { return "geojson" }
@@ -1321,7 +1381,14 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
     return null
   }
 
+  const renderOrder = Array.isArray((item as any)?.properties?._renderOrder)
+    ? ((item as any).properties._renderOrder as string[])
+    : null
   const orderedEntries = (() => {
+    if (renderOrder && renderOrder.length > 0) {
+      const rank = new Map(renderOrder.map((k, i) => [k, i]))
+      return [...entries].sort((a, b) => (rank.get(String(a[0])) ?? 9999) - (rank.get(String(b[0])) ?? 9999))
+    }
     const visual = entries.filter(([k]) => String(k).toLowerCase() === "visual")
     const rest = entries.filter(([k]) => String(k).toLowerCase() !== "visual").sort((a, b) => String(a[0]).localeCompare(String(b[0])))
     return [...visual, ...rest]
@@ -1341,25 +1408,27 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
         name: `${itemTitle}/${assetTitle}`,
         sourceType: "geojson" as any,
         sourceRef: geoUrl,
-        visible: true,
+        visible: assetDefaultVisible(asset),
         opacity: hasMultiple ? 0.85 : 1,
         order: baseOrder * 1000 + idx,
         popup: "all",
-        symbol: {
-          styleOptions: {
-            color: "#fa541c",
-            opacity: 0.9,
-            width: 2.5,
-            fill: true,
-            fillColor: "#ff7a45",
-            fillOpacity: 0.35,
-            outline: true,
-            outlineColor: "#ffd591",
-            outlineWidth: 1.5,
-            pixelSize: 9,
-            clampToGround: true
-          }
-        },
+        symbol: datasetId === "building-damage-assessment"
+          ? buildBuildingDamageLayerSymbol()
+          : {
+            styleOptions: {
+              color: "#fa541c",
+              opacity: 0.9,
+              width: 2.5,
+              fill: true,
+              fillColor: "#ff7a45",
+              fillOpacity: 0.35,
+              outline: true,
+              outlineColor: "#ffd591",
+              outlineWidth: 1.5,
+              pixelSize: 9,
+              clampToGround: true
+            }
+          },
         meta: {
           tileType: "stac-item-geojson",
           collectionId: datasetId,
@@ -1370,7 +1439,7 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
         }
       } as any
     }
-    const tilesUrl = `/api/titiler/collections/${encodeURIComponent(datasetId)}/items/${encodeURIComponent(itemId)}/tiles/WebMercatorQuad/{z}/{x}/{y}?assets=${encodeURIComponent(key)}`
+    const tilesUrl = `/api/titiler/collections/${encodeURIComponent(datasetId)}/items/${encodeURIComponent(itemId)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${appendRenderParams(key, asset)}`
     const styleProfile = resolveRasterStyleProfile({
       name: `${itemTitle}/${assetTitle}`,
       sourceRef: tilesUrl,
@@ -1386,9 +1455,10 @@ export function buildFallbackManifestFromStacItem(datasetId: string, item: StacI
       name: `${itemTitle}/${assetTitle}`,
       sourceType: "xyz" as any,
       sourceRef: tilesUrl,
-      visible: true,
+      visible: assetDefaultVisible(asset),
       opacity: hasMultiple ? 0.7 : 1,
       order: baseOrder * 1000 + idx,
+      extent: { xmin: nums[0], ymin: nums[1], xmax: nums[2], ymax: nums[3] },
       data: {
         tileType: "stac-item-asset",
         collectionId: datasetId,

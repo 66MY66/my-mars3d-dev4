@@ -1,5 +1,5 @@
 import * as mars3d from "mars3d"
-import { fetchThermalTimeline, type ThermalTimelineFrame } from "./assessment-api"
+import { fetchThermalTimeline, type ThermalTimeline, type ThermalTimelineFrame } from "./assessment-api"
 
 let map: mars3d.Map | null = null
 let thermalLayer: mars3d.layer.XyzLayer | null = null
@@ -8,11 +8,20 @@ type ThermalFrame = ThermalTimelineFrame
 
 const frames: ThermalFrame[] = []
 let lastFrameIndex = -1
+let timelineCache: ThermalTimeline | null = null
+let timelinePromise: Promise<ThermalTimeline> | null = null
+let hasLocatedTimeline = false
+
+const DEFAULT_BBOX: [number, number, number, number] = [100.48, 22.29, 102.44, 24.09]
+const DEFAULT_CENTER = { lng: 101.46, lat: 23.19, alt: 260000 }
+let activeBbox = DEFAULT_BBOX
+let activeCenter = DEFAULT_CENTER
 
 export function onMounted(mapInstance: mars3d.Map): void {
   map = mapInstance
   if (frames.length > 0) {
     updateThermalLayer(0)
+    flyToThermalExtent()
   }
 }
 
@@ -21,7 +30,17 @@ export function onUnmounted(): void {
     map.removeLayer(thermalLayer, true)
     thermalLayer = null
   }
+  lastFrameIndex = -1
+  hasLocatedTimeline = false
   map = null
+}
+
+export function flyToThermalExtent(): void {
+  if (!map) {
+    return
+  }
+  map.setCameraView({ ...activeCenter, heading: 0, pitch: -90 })
+  hasLocatedTimeline = true
 }
 
 export function updateThermalLayer(frameIndex: number): void {
@@ -34,29 +53,66 @@ export function updateThermalLayer(frameIndex: number): void {
   }
   lastFrameIndex = safeIndex
   const frame = frames[safeIndex]
-  if (thermalLayer) {
-    map.removeLayer(thermalLayer, true)
-  }
-  thermalLayer = new mars3d.layer.XyzLayer({
+  const [xmin, ymin, xmax, ymax] = activeBbox
+  const nextLayer = new mars3d.layer.XyzLayer({
     name: `热异常时空演化 ${frame.date}`,
     url: frame.tileUrl,
+    minimumLevel: 5,
+    maximumLevel: 14,
+    rectangle: { xmin, ymin, xmax, ymax },
     show: true,
-    opacity: 0.85
+    opacity: 0.85,
+    zIndex: 80
   })
-  map.addLayer(thermalLayer)
+  map.addLayer(nextLayer)
+  const previousLayer = thermalLayer
+  thermalLayer = nextLayer
+  if (previousLayer) {
+    map.removeLayer(previousLayer, true)
+  }
 }
 
 export function getThermalDates(): string[] {
   return frames.map((f) => f.date)
 }
 
+async function getTimeline(): Promise<ThermalTimeline> {
+  if (timelineCache) {
+    return timelineCache
+  }
+  if (!timelinePromise) {
+    timelinePromise = fetchThermalTimeline()
+      .then((timeline) => {
+        timelineCache = timeline
+        return timeline
+      })
+      .finally(() => {
+        timelinePromise = null
+      })
+  }
+  return timelinePromise
+}
+
 export async function loadRealThermalData(startDate?: string, endDate?: string) {
-  const data = await fetchThermalTimeline()
+  const data = await getTimeline()
+  activeBbox = data.bbox || DEFAULT_BBOX
+  activeCenter = data.center || DEFAULT_CENTER
   frames.length = 0
   lastFrameIndex = -1
   data.frames.filter((f) => (!startDate || f.date >= startDate) && (!endDate || f.date <= endDate)).forEach((f) => frames.push(f))
   if (frames.length > 0) {
     updateThermalLayer(0)
+    if (!hasLocatedTimeline) {
+      flyToThermalExtent()
+    }
+  } else if (map && thermalLayer) {
+    map.removeLayer(thermalLayer, true)
+    thermalLayer = null
   }
-  return { startDate: data.startDate, endDate: data.endDate, totalFrames: frames.length, totalPoints: 0 }
+  return {
+    startDate: frames[0]?.date || "",
+    endDate: frames[frames.length - 1]?.date || "",
+    totalFrames: frames.length,
+    totalPoints: 0
+  }
 }

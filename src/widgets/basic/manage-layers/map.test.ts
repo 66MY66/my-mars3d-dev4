@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("mars3d", () => {
-  return { Cesium: {} }
+  class Layer {
+    constructor(options: any) {
+      Object.assign(this, options)
+    }
+  }
+  return {
+    Cesium: {},
+    layer: {
+      XyzLayer: Layer,
+      GeoJsonLayer: Layer,
+      GroupLayer: Layer
+    }
+  }
 })
 
-const { onMounted, removeLayerById, snapshotLayerZIndex, restoreLayerZIndex, exchangeLayer, syncLayerZIndexByIds } = await import("./map")
+const { onMounted, onUnmounted, removeLayerById, snapshotLayerZIndex, restoreLayerZIndex, exchangeLayer, syncLayerZIndexByIds, loadDynamicProductLayers } = await import("./map")
 
 describe("manage-layers map", () => {
   it("removeLayerById destroys layer", () => {
@@ -76,5 +88,76 @@ describe("manage-layers map", () => {
 
     expect(syncLayerZIndexByIds(["population", "gdp"])).toBe(true)
     expect(layers[1].zIndex).toBeGreaterThan(layers[0].zIndex)
+  })
+
+  it("adds backend product layers and retries a failed product on the next open", async () => {
+    const layers: any[] = []
+    const map: any = {
+      getLayerById: (id: any) => layers.find((layer) => String(layer.id) === String(id)) || null,
+      getLayers: () => layers,
+      addLayer: (layer: any) => {
+        layers.push(layer)
+      }
+    }
+    onMounted(map)
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("thermal-classed")) {
+        return { ok: false, json: async () => ({}) }
+      }
+      if (String(url).includes("timeseries/olr")) {
+        return {
+          ok: true,
+          json: async () => ({
+            title: "OLR",
+            bbox: [1, 2, 3, 4],
+            frames: [{ itemId: "p1", label: "第1期", tileUrl: "/tiles/{z}/{x}/{y}.png", bbox: [1, 2, 3, 4] }]
+          })
+        }
+      }
+      return { ok: false, json: async () => ({}) }
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    try {
+      expect(await loadDynamicProductLayers()).toBe(true)
+      expect(layers.some((layer) => layer.id === "olr_frame_p1")).toBe(true)
+      expect(layers.find((layer) => layer.id === "olr_frame_p1")?.rectangle).toEqual({ xmin: 1, ymin: 2, xmax: 3, ymax: 4 })
+      expect(layers.some((layer) => String(layer.id).startsWith("tc_"))).toBe(false)
+
+      fetchMock.mockImplementation(async (url: string) => {
+        if (String(url).includes("thermal-classed")) {
+          return {
+            ok: true,
+            json: async () => ({
+              frames: [{ date: "2026-06-17", label: "6月17日", tileUrl: "/tc/{z}/{x}/{y}.png" }]
+            })
+          }
+        }
+        if (String(url).includes("building-damage")) {
+          return {
+            ok: true,
+            json: async () => ({
+              geojsonUrl: "/damage.geojson",
+              categories: [{ value: 4, color: "#ff0000" }]
+            })
+          }
+        }
+        return { ok: true, json: async () => ({ frames: [] }) }
+      })
+
+      expect(await loadDynamicProductLayers()).toBe(true)
+      expect(layers.some((layer) => layer.id === "tc_frame_2026-06-17")).toBe(true)
+      const damage = layers.find((layer) => layer.id === "bd_20141007_2149")
+      expect(damage.show).toBe(false)
+      expect(damage.symbol.callback({ damage_class: 4 }).color).toBe("#ff0000")
+      expect(damage.symbol.callback({ damage_class: 0 }).color).toBe("#00ff00")
+
+      const callsBefore = fetchMock.mock.calls.length
+      expect(await loadDynamicProductLayers()).toBe(false)
+      expect(fetchMock.mock.calls.length).toBe(callsBefore)
+    } finally {
+      onUnmounted()
+      vi.unstubAllGlobals()
+    }
   })
 })

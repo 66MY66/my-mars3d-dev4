@@ -2,6 +2,7 @@
   <div v-show="visible !== false" class="thermal-evolution-panel">
     <div class="panel-header">
       <span class="title">热异常时空演化分析</span>
+      <button type="button" class="locate-btn" @click="mapWork.flyToThermalExtent">定位监测区</button>
     </div>
     <div class="panel-content">
       <div class="control-item">
@@ -18,6 +19,7 @@
           <mars-icon
             :icon="isPlaying ? 'pause-one' : 'play'"
             class="play-btn"
+            :class="{ disabled: dates.length <= 1 }"
             width="20"
             color="#fff"
             @click="togglePlay"
@@ -32,6 +34,7 @@
           <span class="progress-text">{{ currentDate || "无观测数据" }}</span>
         </div>
       </div>
+      <div v-if="statusMsg" class="status-msg" role="status">{{ statusMsg }}</div>
     </div>
   </div>
 </template>
@@ -48,27 +51,43 @@ defineProps<{
 
 useLifecycle(mapWork)
 
-const startTime = ref(dayjs("2021-05-01"))
-const endTime = ref(dayjs("2026-12-31"))
+const startTime = ref(dayjs("2026-06-17"))
+const endTime = ref(dayjs("2026-07-18"))
 const progress = ref(0)
 const dates = ref<string[]>([])
 const isPlaying = ref(false)
+const statusMsg = ref("")
 let timer: any = null
+let loadGeneration = 0
+
+const PLAY_INTERVAL_MS = 1200
 
 const maxFrameIndex = computed(() => Math.max(0, dates.value.length - 1))
 
 watch(
   [startTime, endTime],
   async () => {
+    const generation = ++loadGeneration
+    stopAnimation()
+    isPlaying.value = false
+    statusMsg.value = "正在加载热异常时序..."
     try {
       await mapWork.loadRealThermalData(
         dayjs(startTime.value).format("YYYY-MM-DD"),
         dayjs(endTime.value).format("YYYY-MM-DD")
       )
+      if (generation !== loadGeneration) {
+        return
+      }
       dates.value = mapWork.getThermalDates()
       progress.value = 0
-      mapWork.updateThermalLayer(0)
-    } catch (err) {
+      statusMsg.value = dates.value.length ? "" : "当前日期范围无热异常数据"
+    } catch (err: any) {
+      if (generation !== loadGeneration) {
+        return
+      }
+      dates.value = []
+      statusMsg.value = err?.message || "加载热异常时序失败"
       console.error("Failed to load real thermal evolution data", err)
     }
   },
@@ -88,6 +107,9 @@ watch(progress, (val) => {
 })
 
 const togglePlay = () => {
+  if (dates.value.length <= 1) {
+    return
+  }
   isPlaying.value = !isPlaying.value
   if (isPlaying.value) {
     startAnimation()
@@ -96,7 +118,7 @@ const togglePlay = () => {
   }
 }
 
-const startAnimation = () => {
+function startAnimation() {
   stopAnimation()
   const step = () => {
     if (!isPlaying.value) {
@@ -107,12 +129,12 @@ const startAnimation = () => {
     } else {
       progress.value = progress.value + 1
     }
-    timer = setTimeout(step, 500)
+    timer = setTimeout(step, PLAY_INTERVAL_MS)
   }
-  timer = setTimeout(step, 500)
+  timer = setTimeout(step, PLAY_INTERVAL_MS)
 }
 
-const stopAnimation = () => {
+function stopAnimation() {
   if (timer) {
     clearTimeout(timer)
     timer = null
@@ -120,6 +142,7 @@ const stopAnimation = () => {
 }
 
 onUnmounted(() => {
+  loadGeneration += 1
   stopAnimation()
 })
 </script>
@@ -139,12 +162,28 @@ onUnmounted(() => {
 }
 
 .panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   padding-bottom: 5px;
   .title {
     font-size: 16px;
     font-weight: bold;
+  }
+
+  .locate-btn {
+    padding: 0;
+    border: 0;
+    color: #40a9ff;
+    font-size: 12px;
+    background: transparent;
+    cursor: pointer;
+
+    &:hover {
+      color: #69c0ff;
+    }
   }
 }
 
@@ -175,6 +214,11 @@ onUnmounted(() => {
     &:hover {
       opacity: 0.8;
     }
+
+    &.disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
   }
 
   .timeline-slider {
@@ -186,5 +230,10 @@ onUnmounted(() => {
     text-align: right;
     font-family: monospace;
   }
+}
+
+.status-msg {
+  font-size: 12px;
+  color: #ffd666;
 }
 </style>

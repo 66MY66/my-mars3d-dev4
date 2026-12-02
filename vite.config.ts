@@ -158,6 +158,15 @@ export default ({ mode }: ConfigEnv) => {
           target: "http://192.168.10.15:5960",
           changeOrigin: true
         },
+        // 时序瓦片与房屋损毁清单。后端路径本身带 /api，不能像 eoapi 那样去掉前缀。
+        "/api/timeseries": {
+          target: "http://192.168.10.15:5960",
+          changeOrigin: true
+        },
+        "/api/building-damage": {
+          target: "http://192.168.10.15:5960",
+          changeOrigin: true
+        },
         "/api/r": {
           target: "http://192.168.10.15:6080",
           changeOrigin: true,

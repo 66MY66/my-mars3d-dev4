@@ -1656,6 +1656,11 @@ onMounted(() => {
     }
   } catch {
   }
+  mapWork.loadDynamicProductLayers().then((changed) => {
+    if (changed) {
+      initTree()
+    }
+  }).catch(() => {})
   disposeDatasetChange = onCurrentDatasetChange((dataset) => {
     currentDatasetId.value = String(dataset?.datasetId || "")
     loadDirectoryLocks().catch(() => {})
@@ -1857,9 +1862,19 @@ function initTree() {
   }
   defaultExpandedKeys.value = openIds
 
-  const rootExpandKeys = catalogTree
-    .filter((n: any) => n.virtualCatalog === true || ["__import_root__", "__result_root__", "__system_root__"].includes(normalizeKey(n.id)))
-    .map((n: any) => normalizeKey(n.key))
+  const rootExpandKeys: string[] = []
+  const collectVirtualExpandKeys = (list: any[]) => {
+    list.forEach((node) => {
+      if (node?.virtualCatalog === true || ["__import_root__", "__result_root__", "__system_root__"].includes(normalizeKey(node?.id))) {
+        rootExpandKeys.push(normalizeKey(node.key))
+      }
+      const children = Array.isArray(node?.children) ? node.children : []
+      if (children.length) {
+        collectVirtualExpandKeys(children)
+      }
+    })
+  }
+  collectVirtualExpandKeys(catalogTree)
   if (rootExpandKeys.length) {
     expandedKeys.value = Array.from(new Set([...(expandedKeys.value || []), ...rootExpandKeys]))
     defaultExpandedKeys.value = Array.from(new Set([...(defaultExpandedKeys.value || []), ...rootExpandKeys]))

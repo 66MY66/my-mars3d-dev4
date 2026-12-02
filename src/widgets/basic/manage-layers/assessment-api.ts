@@ -16,6 +16,40 @@ export interface ThermalTimeline {
   frames: ThermalTimelineFrame[]
   startDate: string
   endDate: string
+  bbox?: [number, number, number, number]
+  center?: { lng: number; lat: number; alt: number }
+  totalFrames: number
+}
+
+function parseBbox(value: unknown): ThermalTimeline["bbox"] {
+  if (!Array.isArray(value) || value.length !== 4) {
+    return undefined
+  }
+  if (value.some((item) => item == null)) {
+    return undefined
+  }
+  const [west, south, east, north] = value.map(Number)
+  if (![west, south, east, north].every(Number.isFinite) || west >= east || south >= north) {
+    return undefined
+  }
+  return [west, south, east, north]
+}
+
+function parseCenter(value: unknown): ThermalTimeline["center"] {
+  if (!value || typeof value !== "object") {
+    return undefined
+  }
+  const row = value as Record<string, unknown>
+  if (row.lng == null || row.lat == null || row.alt == null) {
+    return undefined
+  }
+  const lng = Number(row.lng)
+  const lat = Number(row.lat)
+  const alt = Number(row.alt)
+  if (![lng, lat, alt].every(Number.isFinite)) {
+    return undefined
+  }
+  return { lng, lat, alt }
 }
 
 export function parseThermalTimeline(payload: unknown): ThermalTimeline {
@@ -43,7 +77,10 @@ export function parseThermalTimeline(payload: unknown): ThermalTimeline {
   return {
     frames,
     startDate: String(source.startDate || frames[0]?.date || ""),
-    endDate: String(source.endDate || frames[frames.length - 1]?.date || "")
+    endDate: String(source.endDate || frames[frames.length - 1]?.date || ""),
+    bbox: parseBbox(source.bbox),
+    center: parseCenter(source.center),
+    totalFrames: Number.isFinite(Number(source.totalFrames)) ? Number(source.totalFrames) : frames.length
   }
 }
 

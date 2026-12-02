@@ -8,6 +8,12 @@ const Cesium = mars3d.Cesium
 
 let map: mars3d.Map // 地图对象
 
+const dynamicProductReady = {
+  thermal: false,
+  olr: false,
+  damage: false
+}
+
 // 初始化地图业务，生命周期钩子函数（必须）,框架在地图初始化完成后自动调用该函数
 export function onMounted(mapInstance: mars3d.Map) {
   map = mapInstance // 记录首次创建的map
@@ -17,6 +23,9 @@ export function onMounted(mapInstance: mars3d.Map) {
 // 释放当前地图业务的生命周期函数,具体项目中时必须写onMounted的反向操作（如解绑事件、对象销毁、变量置空）
 export function onUnmounted() {
   map = null
+  dynamicProductReady.thermal = false
+  dynamicProductReady.olr = false
+  dynamicProductReady.damage = false
 }
 
 
@@ -330,4 +339,185 @@ export function restoreLayerZIndex(snapshot: Record<string, number>): void {
       layer.zIndex = zIndex
     }
   })
+}
+
+const BUILDING_DAMAGE_COLORS: Record<string, string> = {
+  0: "#00ff00",
+  1: "#ffd200",
+  2: "#ff8c00",
+  3: "#ff5000",
+  4: "#ff0000",
+  9: "#8c8c8c"
+}
+
+function toRect(bbox: any) {
+  if (!Array.isArray(bbox) || bbox.length < 4) {
+    return undefined
+  }
+  const xmin = Number(bbox[0])
+  const ymin = Number(bbox[1])
+  const xmax = Number(bbox[2])
+  const ymax = Number(bbox[3])
+  if ([xmin, ymin, xmax, ymax].some((n) => !Number.isFinite(n))) {
+    return undefined
+  }
+  return { xmin, ymin, xmax, ymax }
+}
+
+function ensureGroupNode(id: number, pid: number, name: string) {
+  const existing = getLayerById(id)
+  if (existing) {
+    return existing
+  }
+  const GroupLayer = (mars3d as any)?.layer?.GroupLayer
+  if (typeof GroupLayer !== "function" || !map) {
+    return null
+  }
+  const grp = new GroupLayer({ id, pid, name, open: false })
+  map.addLayer(grp)
+  return grp
+}
+
+async function fetchProductJson(url: string) {
+  try {
+    const resp = await fetch(url)
+    if (!resp.ok) {
+      return null
+    }
+    return await resp.json()
+  } catch {
+    return null
+  }
+}
+
+function addXyzFrames(groupId: number, groupName: string, payload: any, idOf: (frame: any) => string, nameOf: (frame: any) => string, minimumLevel: number, maximumLevel: number) {
+  if (!map || !payload || !Array.isArray(payload.frames) || payload.frames.length === 0) {
+    return false
+  }
+  ensureGroupNode(groupId, 70, groupName)
+  let added = false
+  for (const frame of payload.frames) {
+    const lid = idOf(frame)
+    if (!lid || getLayerById(lid)) {
+      continue
+    }
+    const rect = toRect(frame.bbox || payload.bbox)
+    const layer = new mars3d.layer.XyzLayer({
+      id: lid,
+      pid: groupId,
+      name: nameOf(frame),
+      url: String(frame.tileUrl || ""),
+      minimumLevel,
+      maximumLevel,
+      ...(rect ? { rectangle: rect } : {}),
+      show: false,
+      flyTo: true
+    })
+    map.addLayer(layer)
+    added = true
+  }
+  return added
+}
+
+/**
+ * 把后端时序瓦片和房屋损毁结果挂进当前地图。
+ * 某一路请求失败时不记为已加载，下次打开图层面板会再试。
+ */
+export async function loadDynamicProductLayers(): Promise<boolean> {
+  if (!map) {
+    return false
+  }
+  if (dynamicProductReady.thermal && dynamicProductReady.olr && dynamicProductReady.damage) {
+    return false
+  }
+  const activeMap = map
+  const [tcRes, olrRes, bdRes] = await Promise.all([
+    dynamicProductReady.thermal ? null : fetchProductJson("/api/timeseries/thermal-classed"),
+    dynamicProductReady.olr ? null : fetchProductJson("/api/timeseries/olr"),
+    dynamicProductReady.damage ? null : fetchProductJson("/api/building-damage/20141007-2149")
+  ])
+  if (!map || map !== activeMap) {
+    return false
+  }
+
+  let addedAny = false
+  if (!dynamicProductReady.thermal && tcRes && Array.isArray(tcRes.frames)) {
+    try {
+      const added = addXyzFrames(
+        7065,
+        tcRes.title || "热异常分级栅格时序（32天）",
+        tcRes,
+        (frame) => `tc_frame_${String(frame.date || frame.itemId)}`,
+        (frame) => `${String(frame.label || frame.date)} 热异常分级栅格`,
+        5,
+        14
+      )
+      dynamicProductReady.thermal = true
+      addedAny = addedAny || added
+    } catch {
+      // 保留未完成标记，下次再试
+    }
+  }
+
+  if (!dynamicProductReady.olr && olrRes && Array.isArray(olrRes.frames)) {
+    try {
+      const added = addXyzFrames(
+        7066,
+        olrRes.title || "射出长波辐射 OLR（82期）",
+        olrRes,
+        (frame) => `olr_frame_${String(frame.itemId || frame.label)}`,
+        (frame) => `${String(frame.label || frame.date)} OLR长波辐射`,
+        3,
+        12
+      )
+      dynamicProductReady.olr = true
+      addedAny = addedAny || added
+    } catch {
+      // 保留未完成标记，下次再试
+    }
+  }
+
+  if (!dynamicProductReady.damage && bdRes && typeof bdRes === "object") {
+    try {
+      if (bdRes.geojsonUrl && !getLayerById("bd_20141007_2149")) {
+        ensureGroupNode(7067, 70, "房屋损毁情况评估")
+        const colorMap: Record<string, string> = { ...BUILDING_DAMAGE_COLORS }
+        if (Array.isArray(bdRes.categories)) {
+          for (const category of bdRes.categories) {
+            colorMap[String(category.value)] = String(category.color || colorMap[String(category.value)] || "#8c8c8c")
+          }
+        }
+        const layer = new mars3d.layer.GeoJsonLayer({
+          id: "bd_20141007_2149",
+          pid: 7067,
+          name: String(bdRes.title || "景谷6.6级地震房屋损毁情况评估 (2014-10-07)"),
+          url: String(bdRes.geojsonUrl),
+          show: false,
+          flyTo: true,
+          popup: "all",
+          symbol: {
+            styleOptions: {
+              color: "#ff8c00",
+              opacity: 0.72,
+              outline: true,
+              outlineColor: "#ffffff",
+              outlineWidth: 0.8,
+              clampToGround: true
+            },
+            callback: (attr: any) => {
+              const key = String(attr?.damage_class ?? "")
+              return { color: colorMap[key] || "#8c8c8c" }
+            }
+          }
+        })
+        map.addLayer(layer)
+        addedAny = true
+      }
+      dynamicProductReady.damage = true
+    } catch {
+      // 保留未完成标记，下次再试
+    }
+  }
+
+  return addedAny
 }

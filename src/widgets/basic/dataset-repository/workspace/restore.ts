@@ -360,6 +360,17 @@ async function createLayerFromInfo(
     case "xyz":
     case "tile":
     case "tms": {
+      const extent = (layerInfo as any)?.extent
+      const rectangle = (() => {
+        const xmin = Number(extent?.xmin)
+        const ymin = Number(extent?.ymin)
+        const xmax = Number(extent?.xmax)
+        const ymax = Number(extent?.ymax)
+        if ([xmin, ymin, xmax, ymax].some((n) => !Number.isFinite(n))) {
+          return undefined
+        }
+        return { xmin, ymin, xmax, ymax }
+      })()
       const layer = new mars3d.layer.XyzLayer(withRasterDefaults({
         id: layerId,
         name: nextName,
@@ -368,6 +379,7 @@ async function createLayerFromInfo(
         opacity: opacity ?? 1,
         minimumTerrainLevel: 0,
         maximumTerrainLevel: 18,
+        ...(rectangle ? { rectangle } : {}),
         pid
       }))
       map.addLayer(layer)

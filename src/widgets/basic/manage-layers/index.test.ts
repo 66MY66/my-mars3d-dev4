@@ -208,6 +208,7 @@ vi.mock("./map", () => ({
   removeLayerById,
   getCameraView,
   setCameraView,
+  loadDynamicProductLayers: vi.fn(() => Promise.resolve(false)),
   setLayerName: vi.fn(() => true),
   setLayerPid: vi.fn(() => true),
   flytoModelNode: vi.fn()
@@ -910,7 +911,8 @@ describe("manage-layers/index.vue", () => {
 
     expect(updateLayerShowOnly).toHaveBeenCalledWith(layerFixture, false)
     expect(layerFixture.show).toBe(false)
-    expect(vm.treeData[0].children[0].id).toBe("layer-1")
+    expect(vm.treeData[0].title).toBe("系统图层")
+    expect(vm.treeData[0].children[0].children[0].id).toBe("layer-1")
   })
 
   it("deletes layers and cleans persisted state", async () => {
@@ -1115,6 +1117,7 @@ describe("manage-layers/index.vue", () => {
     expect(titles).toContain("导入: 新数据集")
     expect(titles).toContain("导入影像")
     expect(JSON.parse(localStorage.getItem("mars3d_layer_sibling_order_v1") || "{}")).toEqual({
+      __catalog_system: ["__catalog_other"],
       __catalog_other: ["layer-1"]
     })
     expect(restoreLayerZIndex).not.toHaveBeenCalled()
@@ -1146,10 +1149,19 @@ describe("manage-layers/index.vue", () => {
     const wrapper = mountManageLayers()
     await flushUi()
     const vm: any = wrapper.vm
-    const childIds = () => {
-      const catalog = vm.fullTree.find((node: any) => node.key === "__catalog_other")
-      return (catalog?.children || []).map((node: any) => node.key)
+    const findNode = (nodes: any[], key: string): any => {
+      for (const node of nodes) {
+        if (node.key === key) {
+          return node
+        }
+        const found = findNode(node.children || [], key)
+        if (found) {
+          return found
+        }
+      }
+      return null
     }
+    const childIds = () => (findNode(vm.fullTree, "__catalog_other")?.children || []).map((node: any) => node.key)
     expect(childIds()).toEqual(["layer-a", "layer-b", "layer-c"])
 
     vm.onContextMenuClick({ id: "layer-c", key: "layer-c", hasZIndex: true }, "1")

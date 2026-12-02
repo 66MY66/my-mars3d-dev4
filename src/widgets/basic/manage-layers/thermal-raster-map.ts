@@ -23,6 +23,7 @@ const DEFAULT_CENTER = {
   pitch: -90
 }
 
+const API_TIMELINE_URL = "/api/timeseries/thermal-classed"
 const TIMELINE_URL = "/api/rs-products/rs-products/results/thermal_classed/2026-07-21/timeline.json"
 const STAC_FALLBACK_URL = "/api/eoapi/collections/thermal-classed-timeseries/items?limit=100"
 
@@ -107,7 +108,10 @@ async function fetchAllFrames(): Promise<ThermalRasterFrame[]> {
     return allFrames
   }
   try {
-    const resp = await fetch(TIMELINE_URL)
+    let resp = await fetch(API_TIMELINE_URL)
+    if (!resp.ok) {
+      resp = await fetch(TIMELINE_URL)
+    }
     if (resp.ok) {
       const data = await resp.json()
       if (Array.isArray(data?.frames) && data.frames.length > 0) {

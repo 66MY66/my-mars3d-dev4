@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   buildFallbackManifestFromStacItem,
   buildFallbackManifestFromStacItems,
+  classifyStacAssetKind,
   getLocalDataset,
   getLocalManifests,
   normalizeDatasetApiRevisionsToStacItems,
@@ -77,6 +78,37 @@ describe("buildFallbackManifestFromStacItem", () => {
       expect(String(l.sourceRef)).toContain("/api/titiler/collections/")
     }
     expect((out!.layers || [])[0] && (out!.layers || [])[0].data?.styleProfile).toBe("optical")
+  })
+
+  it("follows backend draw rules without restyling other datasets", () => {
+    const item = makeItem({
+      id: "bd1",
+      title: "景谷",
+      bbox: [100, 23, 101, 24],
+      assets: {
+        report: { href: "s3://bucket/report.pdf", type: "application/pdf", roles: ["metadata"] },
+        buildings: { href: "s3://bucket/buildings.geojson", type: "application/geo+json", title: "损毁", roles: ["data"], defaultVisible: false },
+        visual: { href: "s3://bucket/visual.tif", type: "image/tiff", title: "影像", roles: ["data"], renderParams: { rescale: "0,1" } }
+      }
+    })
+    ;(item.properties as any)._renderOrder = ["buildings", "visual"]
+
+    const out = buildFallbackManifestFromStacItem("building-damage-assessment", item as any)
+    const layers = out?.layers || []
+    expect(layers.map((layer) => (layer as any).data?.assetKey || (layer as any).meta?.assetKey)).toEqual(["buildings", "visual"])
+    expect(layers[0].visible).toBe(false)
+    expect((layers[0] as any).symbol.callback({ damage_class: 4 }).color).toBe("#ff0000")
+    expect(String(layers[1].sourceRef)).toContain("rescale=0%2C1")
+    expect((layers[1] as any).extent).toEqual({ xmin: 100, ymin: 23, xmax: 101, ymax: 24 })
+
+    const other = buildFallbackManifestFromStacItem("COL", makeItem({
+      id: "v9",
+      bbox: [0, 0, 1, 1],
+      assets: { buildings: { href: "s3://bucket/buildings.geojson", type: "application/geo+json", roles: ["data"] } }
+    }) as any)
+    expect((other?.layers || [])[0] && (other!.layers![0] as any).symbol.styleOptions.color).toBe("#fa541c")
+    expect(classifyStacAssetKind("qml", { href: "s3://bucket/style.qml", type: "application/xml" })).toBeNull()
+    expect(classifyStacAssetKind("visual", { href: "s3://bucket/a.tif", type: "image/tiff", skipRender: true })).toBeNull()
   })
 })
 
