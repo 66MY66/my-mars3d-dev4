@@ -34,7 +34,7 @@
             </template>
           </a-dropdown>
         </div>
-        <div class="layer-limit-tip">业务图层 {{ currentLayerCount }}/{{ MAX_LAYERS }}</div>
+        <div class="layer-limit-tip">已勾选业务图层 {{ currentLayerCount }}/{{ MAX_LAYERS }}</div>
       </div>
       <div class="layer-panel-scroll">
         <mars-tree
@@ -244,7 +244,7 @@ import { getCurrentDataset, onCurrentDatasetChange } from "@/shell/currentDatase
 import { isSuperAdmin } from "@/shell/permission"
 import { getDirectoryLocks, type DirectoryLockRecord } from "../dataset-repository/services/eoapi-directory-locks"
 import { onDatasetSync } from "../dataset-repository/services/dataset-sync"
-import { MAX_LAYERS } from "../dataset-repository/services/layer-constraints"
+import { MAX_LAYERS, countVisibleLayers, assertLayerVisibilityChanges, type LayerVisibilityChange } from "../dataset-repository/services/layer-constraints"
 import { applyDefaultRasterStyleOptions, isImageryRasterSourceType } from "../dataset-repository/services/layer-style-defaults"
 import { removePersistedSession } from "../current-task/map"
 import { buildLayerPropertySections, buildProfiledLayerPropertySections } from "./layer-property-details"
@@ -1220,20 +1220,20 @@ function cleanupDeletedNodeState(ids: Array<string | number>) {
 
 function refreshLayerCount() {
   const allLayers = mapWork.getAllLayers() || []
-  currentLayerCount.value = allLayers.filter((layer: any) => {
-    const id = String(layer?.id || "")
-    const type = String(layer?.type || layer?.options?.type || "").toLowerCase()
-    if (!id || isBasemapLayer(layer)) {
-      return false
-    }
-    if (type === "group" || type === "graphic") {
-      return false
-    }
-    if (id === "restored_features" || id === "mars3d_draw_layer") {
-      return false
-    }
+  currentLayerCount.value = countVisibleLayers(allLayers.filter((layer: any) => !isBasemapLayer(layer)))
+}
+
+function canChangeLayerVisibility(changes: LayerVisibilityChange[]): boolean {
+  try {
+    assertLayerVisibilityChanges({ getLayers: () => mapWork.getAllLayers() } as any, changes)
     return true
-  }).length
+  } catch (error: any) {
+    $message(error.message)
+    checkedKeys.value = mapWork.getAllLayers().filter((layer: any) =>
+      !isGroupLayer(layer) && !isBasemapLayer(layer) && layer.show !== false
+    ).map((layer: any) => String(layer.id))
+    return false
+  }
 }
 
 // 应用透明度到图层
@@ -1645,6 +1645,14 @@ function isGroupLayer(layer: any): boolean {
 
 // 应用显隐状态，并在首次恢复时定位关联 Widget 图层
 function applyCheckedToLayers(checkedIds: string[]) {
+  const changes = mapWork.getAllLayers().filter((layer: any) =>
+    (checkedIds.includes(String(layer.id)) || layer.hasOpacity !== undefined) &&
+    !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)
+  ).map((layer: any) => ({ layer, show: checkedIds.includes(String(layer.id)) }))
+  if (!canChangeLayerVisibility(changes)) {
+    return
+  }
+  changes.filter(({ show }) => !show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, false))
   let initialLocated = false
   checkedIds.forEach((id) => {
     const layer = mapWork.getLayerById(id)
@@ -1787,7 +1795,7 @@ watch(
     if (!prevExpandedKeys.value) {
       prevExpandedKeys.value = [...expandedKeys.value]
     }
-    expandedKeys.value = Array.from(new Set(v.expandKeys))
+    expandedKeys.value = Array.from(new Set(v.expandKeys.map(String)))
   },
   { immediate: true }
 )
@@ -1998,6 +2006,22 @@ function processCheckedChange(keys: unknown, e: any) {
   const keyList = Array.isArray(keys) ? keys.map((id) => String(id)) : checkedKeys.value.map((id) => String(id))
   const clickedKey = treeNodeLayerKey(source)
 
+  const changes = targetKeys.map((id) => ({
+    layer: mapWork.getLayerById(id), show: layerShouldShow(id, explicit, keyList)
+  })).filter(({ layer }) => layer && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById))
+  const clickedLayer = mapWork.getLayerById(clickedKey)
+  if (clickedLayer?.options?.radio && layerShouldShow(clickedKey, explicit, keyList)) {
+    mapWork.getLayerByAttr(clickedLayer.pid, "pid").forEach((layer: any) => {
+      if (layer !== clickedLayer) {
+        changes.push({ layer, show: false })
+      }
+    })
+  }
+  if (!canChangeLayerVisibility(changes)) {
+    return
+  }
+  changes.filter(({ show }) => !show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, false))
+
   let turnedOn = false
   targetKeys.forEach((id) => {
     const layer = mapWork.getLayerById(id)
@@ -2067,6 +2091,7 @@ function processCheckedChange(keys: unknown, e: any) {
     }
   })
   checkedKeys.value = Array.from(next)
+  refreshLayerCount()
   if (turnedOn && explicit !== false) {
     locateLayerNode(source)
   }
@@ -2303,6 +2328,10 @@ function showGroupLayers(node: any) {
     return
   }
   const childKeys = collectGroupLayerKeys(node)
+  const changes = childKeys.map((id) => ({ layer: mapWork.getLayerById(id), show: true })).filter(({ layer }) => layer)
+  if (!canChangeLayerVisibility(changes)) {
+    return
+  }
   let turnedOn = false
   childKeys.forEach((id) => {
     const layer = mapWork.getLayerById(id)
@@ -2466,6 +2495,11 @@ function applyFocusFromWidgetData() {
   const target = path[path.length - 1]
   selectedKeys.value = [normalizeKey(target.key)]
   if (data.ensureVisible) {
+    const changes = path.map((n) => ({ layer: mapWork.getLayerById(n.id), show: true }))
+      .filter(({ layer }) => layer && !isBasemapLayer(layer))
+    if (!canChangeLayerVisibility(changes)) {
+      return
+    }
     path.forEach((n) => {
       const id = n?.id
       if (id == null || String(id).startsWith("__")) {

@@ -110,6 +110,7 @@ const {
   addGeoJsonLayer,
   addXyzLayer
 } = await import("./map")
+const { collectVisibleLayerIds, batchSetLayerShow, updateLayerShowOnly } = await import("./map")
 
 function createMapFixture() {
   const layers = new Map<string, any>()
@@ -134,6 +135,40 @@ function createMapFixture() {
 }
 
 describe("current-task/map", () => {
+  it("rejects an oversized batch without partially showing its layers", () => {
+    const map = createMapFixture()
+    Array.from({ length: 14 }, (_, i) => map.addLayer({ id: `on-${i}`, type: "xyz", show: true }))
+    const a = { id: "a", type: "xyz", show: false }
+    const b = { id: "b", type: "xyz", show: false }
+    map.addLayer(a)
+    map.addLayer(b)
+    onMounted(map as any)
+    expect(() => batchSetLayerShow(["a", "b"], true)).toThrow("15")
+    expect(a.show).toBe(false)
+    expect(b.show).toBe(false)
+    updateLayerShowOnly(a, true)
+    expect(a.show).toBe(true)
+    expect(() => updateLayerShowOnly(b, true)).toThrow("15")
+    expect(() => addXyzLayer("new-raster", "https://example.com/tiles")).toThrow("15")
+    expect(() => addGeoJsonLayer("new-vector", { type: "FeatureCollection", features: [] })).toThrow("15")
+    updateLayerShowOnly(a, false)
+    updateLayerShowOnly(b, true)
+    expect(b.show).toBe(true)
+  })
+  it("collects only enabled leaves with enabled ancestors and keeps their directory paths", () => {
+    const layers = [
+      { id: "system", type: "group", show: true },
+      { id: "on", pid: "system", show: true },
+      { id: "off", pid: "system", show: false },
+      { id: "hidden", type: "group", show: false },
+      { id: "hidden-child", pid: "hidden", show: true },
+      { id: "empty", type: "group", show: true }
+    ]
+    expect([...collectVisibleLayerIds(layers)].sort()).toEqual(["on", "system"])
+    layers[1].show = false
+    layers[2].show = true
+    expect([...collectVisibleLayerIds(layers)].sort()).toEqual(["off", "system"])
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()

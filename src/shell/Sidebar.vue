@@ -137,7 +137,6 @@ const grouped = computed(() => {
   const idMap = new Map<string, MenuItem>()
   items.forEach((i: any) => idMap.set(i.id, i))
 
-  const hasDataset = !!currentDataset.value?.datasetId
   const currentDatasetLabel = "当前任务"
 
   const achievement: MenuItem[] = [
@@ -155,8 +154,7 @@ const grouped = computed(() => {
       group: "成果管理",
       action: { type: "widget.toggle", widget: "my-repository" }
     },
-    ...(hasDataset
-      ? ([
+    ...([
           { id: "divider-1", label: "", kind: "divider" },
           {
             id: "current-task",
@@ -166,8 +164,7 @@ const grouped = computed(() => {
             action: { type: "widget.toggle", widget: "current-task" }
           },
           { id: "divider-2", label: "", kind: "divider" }
-        ] as MenuItem[])
-      : ([{ id: "current-task-placeholder", label: "", kind: "placeholder" }] as MenuItem[])),
+        ] as MenuItem[]),
     idMap.get("save-result") || {
       id: "save-result",
       label: "保存成果",

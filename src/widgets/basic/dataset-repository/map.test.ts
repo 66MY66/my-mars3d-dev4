@@ -96,6 +96,9 @@ function createMapFixture() {
     getLayerById(id: string | number) {
       return layers.get(String(id)) || null
     },
+    getLayers() {
+      return Array.from(layers.values())
+    },
     removeLayer(layer: any) {
       layers.delete(String(layer?.id))
     }
@@ -103,6 +106,17 @@ function createMapFixture() {
 }
 
 describe("dataset-repository/map raster defaults", () => {
+  it("guards quick loading and re-enabling existing layers at visible capacity", () => {
+    const map = createMapFixture()
+    Array.from({ length: 15 }, (_, i) => map.addLayer({ id: `l-${i}`, type: "xyz", show: true }))
+    const hidden = { id: "hidden", type: "xyz", show: false }
+    map.addLayer(hidden)
+    onMounted(map as any)
+    expect(() => addXyzLayer("hidden", "https://example.com/tiles")).toThrow("15")
+    expect(hidden.show).toBe(false)
+    expect(() => addGeoJsonLayer("extra", { type: "FeatureCollection", features: [] })).toThrow("15")
+    expect(map.getLayerById("extra")).toBeNull()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     onUnmounted()

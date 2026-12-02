@@ -389,6 +389,31 @@ describe("manage-layers/index.vue", () => {
     expect(getLayrsTree).toHaveBeenCalledWith(expect.objectContaining({ basemaps: false }))
   })
 
+  it("rejects opening a sixteenth layer and keeps the checkbox aligned with the map", async () => {
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const visible = Array.from({ length: 15 }, (_, i) => ({ id: `visible-${i}`, type: "xyz", show: true }))
+    layerFixture.show = false
+    getAllLayers.mockReturnValue([...visible, layerFixture] as any)
+    const vm = wrapper.vm as any
+    vm.checkedChange(["layer-1"], { node: { key: "layer-1", id: "layer-1" }, checked: true })
+    expect(layerFixture.show).toBe(false)
+    expect(vm.checkedKeys).not.toContain("layer-1")
+    expect(messageSpy).toHaveBeenCalledWith(expect.stringContaining("15"))
+  })
+
+  it("rejects showing an entire group without showing a partial subset", async () => {
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const visible = Array.from({ length: 14 }, (_, i) => ({ id: `visible-${i}`, type: "xyz", show: true }))
+    const hidden = ["a", "b"].map((id) => ({ id, type: "xyz", show: false }))
+    getAllLayers.mockReturnValue([...visible, ...hidden] as any)
+    getLayerById.mockImplementation((id: string) => hidden.find((layer) => layer.id === id) || null)
+    ;(wrapper.vm as any).showGroupLayers({ children: hidden.map((layer) => ({ id: layer.id })) })
+    expect(hidden.map((layer) => layer.show)).toEqual([false, false])
+    expect(messageSpy).toHaveBeenCalledWith(expect.stringContaining("15"))
+  })
+
   it("checks the imported layer that is already on the map and shows the hidden one when checked", async () => {
     const boundary = {
       id: "pref-boundary",

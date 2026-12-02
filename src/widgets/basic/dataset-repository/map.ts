@@ -7,6 +7,7 @@ import * as mars3d from "mars3d"
 import { applyDefaultRasterStyleOptions } from "./services/layer-style-defaults"
 import { buildThermalHeatLayerOptions, shouldRenderThermalHeatmap } from "./services/thermal-heatmap"
 import { createMvtLayer } from "./services/mvt-layer"
+import { assertLayerVisibilityChanges } from "./services/layer-constraints"
 const Cesium = mars3d.Cesium
 
 let map: mars3d.Map // 地图对象
@@ -682,6 +683,7 @@ export function addXyzLayer(id: string, url: string, options?: any) {
 
   // 检查图层是否已存在
   const existingLayer = map.getLayerById(id)
+  assertLayerVisibilityChanges(map, [{ layer: existingLayer || { id, type: "xyz", pid: options?.pid }, show: existingLayer ? true : options?.show !== false }])
   if (existingLayer) {
     existingLayer.show = true
     return existingLayer
@@ -699,6 +701,7 @@ export function addXyzLayer(id: string, url: string, options?: any) {
 export async function addThematicProtocolLayer(id: string, type: string, url: string, options: any = {}) {
   if (!map) { throw new Error("地图尚未初始化") }
   const existing = map.getLayerById(id)
+  assertLayerVisibilityChanges(map, [{ layer: existing || { id, type, pid: options?.pid }, show: existing ? true : options?.show !== false }])
   if (existing) { existing.show = true; return existing }
   let layer: any
   if (type === "wms") {
@@ -719,6 +722,7 @@ export function addGeoJsonLayer(id: string, data: any, options?: any) {
     return null
   }
   const existingLayer = map.getLayerById(id)
+  assertLayerVisibilityChanges(map, [{ layer: existingLayer || { id, type: "geojson", pid: options?.pid }, show: true }])
   if (existingLayer) {
     try {
       existingLayer.show = true

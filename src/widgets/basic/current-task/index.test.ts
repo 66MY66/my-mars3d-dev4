@@ -9,6 +9,7 @@ const getJobs = vi.fn()
 const getJobResult = vi.fn()
 const getDirectoryLocks = vi.fn()
 const upsertDirectoryLock = vi.fn()
+const getArtifacts = vi.fn()
 const addGeoJsonLayer = vi.fn(() => ({ id: "thematics_job_1" }))
 const addXyzLayer = vi.fn(() => ({ id: "thematics_job_1" }))
 const ensureGroupLayer = vi.fn()
@@ -18,6 +19,7 @@ const restorePersistedSessions = vi.fn(async () => 0)
 
 let currentDatasetValue: any = null
 let currentTaskLockValue: any = { locked: false, reason: "" }
+let importedSessionsValue: any[] = []
 const datasetListeners = new Set<(value: any) => void>()
 const lockListeners = new Set<(value: any) => void>()
 
@@ -90,15 +92,7 @@ vi.mock("./map", () => {
         manifest: { manifestVersion: "1.0", layers: [], drawFeatures: [] }
       }
     ]),
-    listImportedSessions: vi.fn(() => [
-      {
-        datasetId: "ds-ct",
-        groupId: "eoapi_group_ds-ct_1000",
-        openedAt: 1000,
-        source: "repository",
-        groupName: "本次导入"
-      }
-    ]),
+    listImportedSessions: vi.fn(() => importedSessionsValue),
     sessionMatchesDataset: vi.fn((session: { datasetId?: string }, datasetId: string) => session?.datasetId === datasetId),
     restorePersistedSessions,
     persistSession: vi.fn(),
@@ -155,7 +149,7 @@ vi.mock("../dataset-repository/services/eoapi-config", () => ({
 }))
 
 vi.mock("../dataset-repository/services/eoapi-artifacts", () => ({
-  getArtifacts: vi.fn(async () => ({ success: true, data: [] })),
+  getArtifacts,
   getArtifactDownloadUrl: vi.fn(async () => ({ success: true, data: { downloadUrl: "https://example.com/file.png" } })),
   smartUploadArtifact: vi.fn(),
   deleteArtifact: vi.fn(),
@@ -203,7 +197,8 @@ vi.mock("mars3d", () => ({
 
 vi.mock("../dataset-repository/components/SaveManifestDialog.vue", () => ({
   default: {
-    props: ["open"],
+    name: "TaskSaveDialog",
+    props: ["open", "initialName"],
     template: "<div v-if='open' class='save-manifest-stub'></div>"
   }
 }))
@@ -284,9 +279,15 @@ function mountCurrentTask() {
           template: "<div class='a-select'><slot /></div>"
         },
         "a-select-option": { template: "<div class='a-select-option'><slot /></div>" },
-        "a-list": { template: "<div class='a-list'><slot /></div>" },
+        "a-list": {
+          props: ["dataSource"],
+          template: "<div class='a-list'><template v-for='item in dataSource'><slot name='renderItem' :item='item' /></template><slot /></div>"
+        },
         "a-list-item": { template: "<div class='a-list-item'><slot /></div>" },
-        "a-list-item-meta": { template: "<div class='a-list-item-meta'><slot /></div>" },
+        "a-list-item-meta": {
+          props: ["title", "description"],
+          template: "<div class='a-list-item-meta'>{{ title }}|{{ description }}<slot /></div>"
+        },
         "a-dropdown": { template: "<div class='a-dropdown'><slot /><slot name='overlay' /></div>" },
         "a-menu": { emits: ["click"], template: "<div class='a-menu'><slot /></div>" },
         "a-menu-item": { template: "<button class='a-menu-item'><slot /></button>" },
@@ -297,7 +298,7 @@ function mountCurrentTask() {
           template: "<button class='mars-btn' :disabled='disabled' @click=\"$emit('click', $event)\"><slot /></button>"
         },
         "mars-icon": { template: "<span class='mars-icon'></span>" },
-        "mars-tree": { template: "<div class='mars-tree'></div>" },
+        "mars-tree": { name: "TaskLayerTree", props: ["treeData"], template: "<div class='mars-tree'></div>" },
         "mars-dropdown-menu": { template: "<div class='mars-dropdown'><slot /><slot name='overlay' /></div>" },
         "mars-slider": { template: "<div class='mars-slider'></div>" }
       }
@@ -329,6 +330,54 @@ function findButtonIn(selector: string, text: string) {
 }
 
 describe("current-task/index.vue", () => {
+  it("uses a time-based default title and passes the edited title as the save name preset", async () => {
+    localStorage.removeItem("ksh002_current_task_title_v1")
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    expect(wrapper.get(".dataset-switch .tree-text").text()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    await wrapper.get("[aria-label='编辑当前任务名称']").trigger("click")
+    const input = wrapper.get("[aria-label='当前任务名称']")
+    await input.setValue("自定义成果名称")
+    await input.trigger("keydown.enter")
+    expect(wrapper.findComponent({ name: "TaskSaveDialog" }).props("initialName")).toBe("自定义成果名称")
+    localStorage.removeItem("ksh002_current_task_title_v1")
+  })
+  it("shows enabled system layers without a dataset and rechecks the list after visibility changes", async () => {
+    const mapWork = await import("./map")
+    const layers = [
+      { id: "system-a", name: "系统A", show: true },
+      { id: "system-b", name: "系统B", show: false }
+    ]
+    emitDataset(null)
+    importedSessionsValue = []
+    vi.mocked(mapWork.getAllLayers).mockReturnValue(layers)
+    vi.mocked(mapWork.collectVisibleLayerIds).mockImplementation((all) => new Set(all.filter((layer) => layer.show).map((layer) => layer.id)))
+    vi.mocked(mapWork.getLayrsTree).mockImplementation(({ filter, forEach }: any) => ({
+      tree: layers.filter(filter).map((layer) => {
+        const item = { ...layer, title: layer.name, key: layer.id }
+        forEach(item, layer)
+        return item
+      })
+    }))
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    const tree = () => wrapper.findComponent({ name: "TaskLayerTree" }).props("treeData")
+    expect(tree()[0].children.map((node: any) => node.id)).toEqual(["system-a"])
+    expect(wrapper.text()).toContain("图层(1)")
+    layers[0].show = false
+    layers[1].show = true
+    window.dispatchEvent(new CustomEvent("mars3d_layersChanged"))
+    await flushUi()
+    expect(tree()[0].children.map((node: any) => node.id)).toEqual(["system-b"])
+    layers[1].show = false
+    await wrapper.get("[aria-label='默认恢复']").trigger("click")
+    await flushUi()
+    expect(wrapper.find(".layers-tree").exists()).toBe(false)
+    expect(wrapper.text()).toContain("暂无正在使用的图层")
+    vi.mocked(mapWork.getAllLayers).mockReturnValue([])
+    vi.mocked(mapWork.collectVisibleLayerIds).mockImplementation(() => new Set())
+    vi.mocked(mapWork.getLayrsTree).mockImplementation(() => ({ tree: [{ id: "eoapi_group_ds-ct_1000", key: "eoapi_group_ds-ct_1000", name: "本次导入", title: "本次导入", group: true, open: true, show: true, children: [] }] }))
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     document.body.innerHTML = ""
@@ -339,10 +388,20 @@ describe("current-task/index.vue", () => {
       updatedAt: Date.now()
     })
     emitTaskLock({ locked: false, reason: "" })
+    importedSessionsValue = [
+      {
+        datasetId: "ds-ct",
+        groupId: "eoapi_group_ds-ct_1000",
+        openedAt: 1000,
+        source: "repository",
+        groupName: "本次导入"
+      }
+    ]
     datasetListeners.clear()
     lockListeners.clear()
     getDirectoryLocks.mockResolvedValue({ success: true, data: [] })
     upsertDirectoryLock.mockResolvedValue({ success: true, data: { locked: true } })
+    getArtifacts.mockResolvedValue({ success: true, data: [] })
     getJobs.mockResolvedValue({
       success: true,
       data: [
@@ -421,7 +480,80 @@ describe("current-task/index.vue", () => {
     expect(getBodyText()).toContain("只读中")
     expect(wrapper.get(".layers-tree").attributes("draggable")).toBe("false")
 
+    importedSessionsValue = [
+      ...importedSessionsValue,
+      { datasetId: "ds-ct", groupId: "eoapi_group_ds-ct_2000", openedAt: 2000, source: "repository", groupName: "第二批次" }
+    ]
+    window.dispatchEvent(new CustomEvent("mars3d_layersChanged"))
+    await flushUi()
+    const secondSession = wrapper.findAll(".recent-item").find((item) => item.text().includes("第二批次"))
+    expect(secondSession).toBeTruthy()
+    await secondSession!.trigger("click")
+    await flushUi()
+    expect(wrapper.get("[role=switch]").attributes("aria-checked")).toBe("true")
+
     wrapper.unmount()
+  })
+
+  it("blocks task-title editing while the task is read-only", async () => {
+    emitTaskLock({ locked: true, reason: "告警已定稿" })
+    const wrapper = mountCurrentTask()
+    await flushUi()
+
+    const editButton = wrapper.get("[aria-label='编辑当前任务名称']")
+    expect(editButton.attributes()).toHaveProperty("disabled")
+    await editButton.trigger("click")
+
+    expect(wrapper.find("[aria-label='当前任务名称']").exists()).toBe(false)
+  })
+
+  it("blocks adding a thematic service layer while the task is read-only", async () => {
+    emitTaskLock({ locked: true, reason: "告警已定稿" })
+    const wrapper = mountCurrentTask()
+    await flushUi()
+
+    findBodyButton("专题图")!.click()
+    await flushUi()
+    const addBtn = findButtonIn(".service-actions", "上图")
+    expect(addBtn).toBeTruthy()
+    expect(addBtn!.disabled).toBe(true)
+    addBtn!.click()
+    await flushUi()
+
+    expect(addGeoJsonLayer).not.toHaveBeenCalled()
+  })
+
+  it("fails closed when directory-lock state cannot be loaded", async () => {
+    getDirectoryLocks.mockRejectedValue(new Error("offline"))
+    const wrapper = mountCurrentTask()
+    await flushUi()
+
+    expect(wrapper.get("[role=switch]").attributes("aria-checked")).toBe("true")
+    expect(wrapper.get("[aria-label='编辑当前任务名称']").attributes()).toHaveProperty("disabled")
+  })
+
+  it("does not show the result of a previously selected thematic job after a newer selection", async () => {
+    getJobs.mockResolvedValue({
+ success: true,
+data: [
+      { jobId: "first", templateId: "first", status: "succeeded" },
+      { jobId: "second", templateId: "second", status: "succeeded" }
+    ]
+})
+    let finishFirst!: (value: any) => void
+    getJobResult.mockImplementation((id: string) => id === "first"
+      ? new Promise((resolve) => { finishFirst = resolve })
+      : Promise.resolve({ success: true, data: { jobId: "second", artifacts: [{ name: "第二任务结果", type: "report", url: "second" }] } }))
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    findBodyButton("专题图")!.click()
+    await flushUi()
+    await wrapper.findAll(".thematic-job-header")[1].trigger("click")
+    await flushUi()
+    finishFirst({ success: true, data: { jobId: "first", artifacts: [{ name: "旧任务结果", type: "report", url: "first" }] } })
+    await flushUi()
+    expect(wrapper.text()).toContain("第二任务结果")
+    expect(wrapper.text()).not.toContain("旧任务结果")
   })
 
   it("supports thematic preview, add-to-map, locate and export in lightweight mode", async () => {
@@ -476,6 +608,14 @@ describe("current-task/index.vue", () => {
     expect(openSpy).toHaveBeenCalledWith("data:text/plain;charset=utf-8,export", "_blank")
 
     wrapper.unmount()
+  })
+
+  it("reports the capacity error when a service cannot be enabled", async () => {
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    addXyzLayer.mockImplementationOnce(() => { throw new Error("已超过上限 15 层") })
+    expect(() => (wrapper.vm as any).addThematicServiceLayer({ url: "https://example.com/tiles" })).not.toThrow()
+    expect(messageSpy).toHaveBeenCalledWith("已超过上限 15 层")
   })
 
   it("selects thematic jobs across states and collapses and expands results", async () => {
@@ -535,5 +675,55 @@ describe("current-task/index.vue", () => {
     expect(wrapper.findAll(".thematic-job-block")[0].classes()).toContain("active")
 
     wrapper.unmount()
+  })
+
+  it("selects a group belonging to an externally activated dataset", async () => {
+    importedSessionsValue = [
+      { datasetId: "dataset-a", groupId: "group-a", openedAt: 200, source: "repository", groupName: "批次A" },
+      { datasetId: "dataset-b", groupId: "group-b", openedAt: 100, source: "repository", groupName: "批次B" }
+    ]
+    emitDataset({ datasetId: "dataset-a", name: "数据集A", source: "repository", updatedAt: 1 })
+    const wrapper = mountCurrentTask()
+    await flushUi()
+
+    expect(wrapper.findAll(".recent-item")[0].classes()).toContain("active")
+
+    emitDataset({ datasetId: "dataset-b", name: "数据集B", source: "repository", updatedAt: 2 })
+    await flushUi()
+
+    expect(wrapper.findAll(".recent-item")[1].classes()).toContain("active")
+    expect(wrapper.findAll(".recent-item")[0].classes()).not.toContain("active")
+  })
+
+  it("ignores an artifacts response from the previously active dataset", async () => {
+    importedSessionsValue = [
+      { datasetId: "dataset-a", groupId: "group-a", openedAt: 200, source: "repository", groupName: "批次A" },
+      { datasetId: "dataset-b", groupId: "group-b", openedAt: 100, source: "repository", groupName: "批次B" }
+    ]
+    emitDataset({ datasetId: "dataset-a", name: "数据集A", source: "repository", updatedAt: 1 })
+    let resolveA!: (value: any) => void
+    let resolveB!: (value: any) => void
+    getArtifacts.mockImplementation(({ datasetId }: any) => new Promise((resolve) => {
+      if (datasetId === "dataset-a") { resolveA = resolve }
+      if (datasetId === "dataset-b") { resolveB = resolve }
+    }))
+
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    emitDataset({ datasetId: "dataset-b", name: "数据集B", source: "repository", updatedAt: 2 })
+    await flushUi()
+
+    resolveB({
+ success: true,
+data: [
+      { artifactId: "b-1", name: "B附件1", type: "other", url: "b-1" },
+      { artifactId: "b-2", name: "B附件2", type: "other", url: "b-2" }
+    ]
+})
+    await flushUi()
+    resolveA({ success: true, data: [{ artifactId: "a", name: "A附件", type: "other", url: "a" }] })
+    await flushUi()
+
+    expect(getBodyText()).toContain("附件(2)")
   })
 })

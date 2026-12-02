@@ -218,6 +218,18 @@ function createWrapper() {
 }
 
 describe("SaveManifestDialog", () => {
+  it("prefills the task name on each opening while allowing edits inside the save dialog", async () => {
+    const wrapper = createWrapper()
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ initialName: "区域分析成果", open: true })
+    expect((wrapper.vm as any).formState.name).toBe("区域分析成果")
+    ;(wrapper.vm as any).formState.name = "另存名称"
+    expect((wrapper.vm as any).formState.name).toBe("另存名称")
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ initialName: "第二次成果", open: true })
+    expect((wrapper.vm as any).formState.name).toBe("第二次成果")
+    wrapper.unmount()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     document.body.innerHTML = ""

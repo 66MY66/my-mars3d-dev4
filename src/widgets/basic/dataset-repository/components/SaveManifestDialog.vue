@@ -407,6 +407,7 @@ const props = defineProps<{
   open: boolean
   layerFilter?: string[]
   initialVisibility?: DatasetVisibility
+  initialName?: string
   initialSubmitForReview?: boolean
 }>()
 
@@ -654,7 +655,9 @@ watch(() => props.open, (newVal) => {
       formState.visibility = "shared"
     }
     // 自动生成名称
-    if (!formState.name) {
+    if (props.initialName?.trim()) {
+      formState.name = props.initialName.trim()
+    } else if (!formState.name) {
       formState.name = buildDefaultName(canSubmitPublish.value ? "publish" : "save")
     }
     dirRefreshSeq.value = dirRefreshSeq.value + 1

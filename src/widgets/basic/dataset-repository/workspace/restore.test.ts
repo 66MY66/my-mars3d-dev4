@@ -154,6 +154,25 @@ function createMapFixture() {
 }
 
 describe("workspace/restore raster branches", () => {
+  it("rejects excess visible layers before clearing or modifying the workspace", async () => {
+    const map = createMapFixture()
+    const addLayer = vi.spyOn(map, "addLayer")
+    const layers = Array.from({ length: 16 }, (_, i) => ({ id: `l-${i}`, sourceType: "xyz", sourceRef: "https://example.com/tiles", visible: true }))
+    await expect(restoreWorkspace(map as any, { manifestVersion: "1.0", layers } as any, { strategy: "replace" })).rejects.toThrow("15")
+    expect(applyRestoreStrategy).not.toHaveBeenCalled()
+    expect(addLayer).not.toHaveBeenCalled()
+  })
+
+  it("restores many retained hidden layers when only one new layer will display", async () => {
+    const map = createMapFixture()
+    Array.from({ length: 14 }, (_, i) => map.addLayer({ id: `on-${i}`, type: "xyz", show: true }))
+    const layers = Array.from({ length: 40 }, (_, i) => ({
+      id: `import-${i}`, sourceType: "xyz", sourceRef: "https://example.com/tiles", visible: i === 0
+    }))
+    await expect(restoreWorkspace(map as any, { manifestVersion: "1.0", layers } as any, { restoreView: false })).resolves.toBeUndefined()
+    expect(map.getLayers()).toHaveLength(54)
+    expect((map.getLayerById("import-1") as any).options.show).toBe(false)
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })

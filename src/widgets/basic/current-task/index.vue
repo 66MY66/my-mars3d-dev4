@@ -21,7 +21,7 @@
           <button
             type="button"
             class="task-header-icon-btn"
-            :disabled="!canUndoStep"
+            :disabled="!canUndoStep || taskLocked"
             aria-label="上一步"
             @click="undoStep"
           >
@@ -32,7 +32,7 @@
           <button
             type="button"
             class="task-header-icon-btn"
-            :disabled="!canRedoStep"
+            :disabled="!canRedoStep || taskLocked"
             aria-label="下一步"
             @click="redoStep"
           >
@@ -59,7 +59,7 @@
                 <span class="tree-icon"><mars-icon icon="bookmark-one" width="16" /></span>
                 <template v-if="!taskTitleEditing">
                   <span class="tree-text" :title="currentTaskTitle">{{ currentTaskTitle }}</span>
-                  <button type="button" class="task-title-edit" aria-label="编辑当前任务名称" title="编辑当前任务名称" @click="startTaskTitleEdit">
+                  <button type="button" class="task-title-edit" :disabled="taskLocked" aria-label="编辑当前任务名称" title="编辑当前任务名称" @click="startTaskTitleEdit">
                     <mars-icon icon="edit" width="14" />
                   </button>
                 </template>
@@ -94,8 +94,8 @@
 
                 <div class="task-section-content">
                 <div v-show="activeSection === 'layers'" class="tree-panel section-panel">
-                  <div v-if="!selectedGroupId" class="empty">
-                    <a-empty description="暂无可用的任务批次，请先导入到地图" :image-style="{ height: '60px' }" />
+                  <div v-if="!treeData.length" class="empty">
+                    <a-empty description="暂无正在使用的图层，请在图层管理或导入数据中勾选图层" :image-style="{ height: '60px' }" />
                   </div>
                   <div v-else class="layers-panel">
                     <div class="layers-toolbar">
@@ -312,7 +312,7 @@
 
                               <div v-if="selectedThematicResult.serviceRef" class="service-ref">
                                 <div class="service-actions">
-                                  <mars-button size="small" type="primary" class="thematic-service-btn" @click="addThematicServiceLayer(selectedThematicResult.serviceRef)">
+                                  <mars-button size="small" type="primary" class="thematic-service-btn" :disabled="taskLocked" @click="addThematicServiceLayer(selectedThematicResult.serviceRef)">
                                     上图
                                   </mars-button>
                                   <mars-button size="small" class="thematic-service-btn" @click="locateThematicService(selectedThematicResult.serviceRef)">
@@ -339,7 +339,7 @@
                     <div class="artifacts-header">
                       <mars-button class="artifacts-tool task-round-btn" size="small" @click="loadArtifacts" :disabled="artifactsLoading">刷新</mars-button>
                       <a-upload class="artifacts-tool artifacts-tool-upload" :showUploadList="false" :beforeUpload="beforeUploadArtifact">
-                        <mars-button size="small" type="primary" class="task-round-btn">上传附件</mars-button>
+                        <mars-button size="small" type="primary" class="task-round-btn" :disabled="taskLocked">上传附件</mars-button>
                       </a-upload>
                       <a-select v-model:value="artifactUploadType" size="small" class="artifacts-tool" aria-label="其他">
                         <a-select-option value="thumbnail">封面</a-select-option>
@@ -511,6 +511,7 @@
 
   <SaveManifestDialog
     v-model:open="saveDialogOpen"
+    :initialName="currentTaskTitle"
     :layerFilter="selectedLayerFilter"
     :initialVisibility="saveDialogMode === 'publish' ? 'shared' : 'private'"
     :initialSubmitForReview="saveDialogMode === 'publish'"
@@ -545,6 +546,7 @@ import { eoApiConfig } from "../dataset-repository/services/eoapi-config"
 import { connectDatasetSync, disconnectDatasetSync, onDatasetSync, type DatasetSyncDetail } from "../dataset-repository/services/dataset-sync"
 import { getDirectoryLocks, upsertDirectoryLock, type DirectoryLockRecord } from "../dataset-repository/services/eoapi-directory-locks"
 import { diffManifests } from "../dataset-repository/services/manifest-diff"
+import { assertLayerVisibilityChanges, type LayerVisibilityChange } from "../dataset-repository/services/layer-constraints"
 import { buildScopedLayerPrefix, ensureUniqueMapLayerId, normalizeLayerIdToken } from "../dataset-repository/services/layer-id"
 import { restoreWorkspace } from "../dataset-repository/workspace/restore"
 import { serializeWorkspace } from "../dataset-repository/workspace/serialize"
@@ -553,6 +555,7 @@ import { setWidgetProtected } from "@mars/common/store/widget-rules"
 import PublishedThematicMaps from "./PublishedThematicMaps.vue"
 import { useTaskPublicationSelection } from "./publication-host"
 import { DEFAULT_PUBLICATION_DATASET } from "./thematic-publications"
+import { canMutateTask, isTaskContextCurrent, resolveTaskContext, type ActiveTaskContext, type TaskWriteState } from "./task-state"
 
 const props = withDefaults(
   defineProps<{
@@ -595,6 +598,7 @@ let disposeDatasetWatch: null | (() => void) = null
 
 const taskLock = ref<CurrentTaskLock>(getCurrentTaskLock())
 const directoryLockMap = ref<Record<string, DirectoryLockRecord>>({})
+const directoryLockStatus = ref<"loading" | "ready" | "failed">("loading")
 const superAdminUser = computed(() => isSuperAdmin())
 
 const saveDialogOpen = ref(false)
@@ -639,7 +643,8 @@ const selectedLayerFilter = computed(() => {
     return []
   }
   const ids = new Set<string>()
-  const layers = mapWork.getAllLayers()
+  // A refreshed tree invalidates this computed value when mutable map layers change.
+  const layers = fullTree.value.length ? mapWork.getAllLayers() : []
   for (const layer of layers) {
     if (mapWork.isLayerUnderGroup(layer, groupId)) {
       ids.add(String(layer?.id))
@@ -648,8 +653,11 @@ const selectedLayerFilter = computed(() => {
   return Array.from(ids)
 })
 
-const canOpenSaveDialog = computed(() => !!selectedGroupId.value && selectedLayerFilter.value.length > 0)
+const canOpenSaveDialog = computed(() => !taskLocked.value && !!selectedGroupId.value && selectedLayerFilter.value.length > 0)
 function openSaveDialog(mode: "save" | "publish") {
+  if (!ensureUnlocked(mode === "publish" ? "提交发布" : "保存到我的仓库")) {
+    return
+  }
   if (!canOpenSaveDialog.value) {
     return
   }
@@ -660,14 +668,24 @@ function openSaveDialog(mode: "save" | "publish") {
 async function toggleTaskLock() {
   const datasetId = String(currentDataset.value?.datasetId || "")
   const directoryId = String(selectedGroupId.value || "")
+  if (datasetId && directoryLockStatus.value !== "ready") {
+    $message(taskLockReason.value || "目录锁状态尚未确认")
+    return
+  }
   if (datasetId && directoryId && superAdminUser.value) {
     const nextLocked = !(selectedDirectoryLock.value?.locked === true)
-    const res = await upsertDirectoryLock(directoryId, {
-      datasetId,
-      directoryType: "task",
-      locked: nextLocked,
-      reason: nextLocked ? "任务目录已锁定" : "任务目录已解锁"
-    })
+    let res
+    try {
+      res = await upsertDirectoryLock(directoryId, {
+        datasetId,
+        directoryType: "task",
+        locked: nextLocked,
+        reason: nextLocked ? "任务目录已锁定" : "任务目录已解锁"
+      })
+    } catch (error: any) {
+      $message(error?.message || "目录锁定状态更新失败")
+      return
+    }
     if (!res.success) {
       $message(res.message || "目录锁定状态更新失败")
       return
@@ -698,6 +716,7 @@ async function handleReadonlyChange(checked: boolean) {
 type DirOrderState = Record<string, Record<string, string[]>>
 
 type TaskStepSnapshot = {
+  groupId: string
   dirOrder: DirOrderState
   manifest: Manifest | null
 }
@@ -721,6 +740,7 @@ function captureTaskStep(): TaskStepSnapshot | null {
       layerFilter: filter.length > 0 ? filter : undefined
     })
     return {
+      groupId: selectedGroupId.value,
       dirOrder: JSON.parse(JSON.stringify(readDirOrderState())),
       manifest
     }
@@ -733,6 +753,7 @@ async function applyTaskStep(snap: TaskStepSnapshot) {
   if (!snap?.manifest) {
     return
   }
+  if (snap.groupId !== selectedGroupId.value || !ensureUnlocked("恢复操作")) { return }
   const map = mapWork.getMap()
   if (!map) {
     return
@@ -740,7 +761,13 @@ async function applyTaskStep(snap: TaskStepSnapshot) {
   stepApplying.value = true
   try {
     writeDirOrderState(snap.dirOrder)
-    await restoreWorkspace(map, snap.manifest as any, { strategy: "overlay" })
+    const expectedIds = new Set((snap.manifest.layers || []).map((layer) => String(layer.id)))
+    for (const layer of mapWork.getAllLayers()) {
+      if (mapWork.isLayerUnderGroup(layer, snap.groupId) && !expectedIds.has(String(layer.id))) {
+        mapWork.removeLayerById(layer.id)
+      }
+    }
+    await restoreWorkspace(map, snap.manifest as any, { strategy: "overlay", conflictResolution: "replace", restoreView: false, restoreDrawFeatures: false })
     refreshSessions()
     refreshTree()
   } finally {
@@ -769,7 +796,7 @@ function clearStepHistory() {
 }
 
 async function undoStep() {
-  if (!canUndoStep.value || stepApplying.value) {
+  if (!canUndoStep.value || stepApplying.value || !ensureUnlocked("上一步")) {
     return
   }
   const current = captureTaskStep()
@@ -783,7 +810,7 @@ async function undoStep() {
 }
 
 async function redoStep() {
-  if (!canRedoStep.value || stepApplying.value) {
+  if (!canRedoStep.value || stepApplying.value || !ensureUnlocked("下一步")) {
     return
   }
   const current = captureTaskStep()
@@ -797,7 +824,7 @@ async function redoStep() {
 }
 
 function ensureUnlocked(operation: string): boolean {
-  if (!taskLocked.value) {
+  if (canMutateTask(taskWriteState.value)) {
     return true
   }
   const reason = taskLockReason.value || "当前任务已锁定"
@@ -809,6 +836,13 @@ const sessions = ref<mapWork.DatasetSession[]>([])
 const importedSessions = ref<mapWork.DatasetSession[]>([])
 const pendingGroupId = ref("")
 const selectedGroupId = ref<string>("")
+const activeTaskContext = ref<ActiveTaskContext>({
+  datasetId: String(currentDataset.value?.datasetId || ""),
+  datasetName: currentDataset.value?.name,
+  groupId: "",
+  source: "unknown",
+  generation: 0
+})
 const selectedDirectoryLock = computed<DirectoryLockRecord | null>(() => {
   const key = String(selectedGroupId.value || "")
   if (!key) {
@@ -816,34 +850,52 @@ const selectedDirectoryLock = computed<DirectoryLockRecord | null>(() => {
   }
   return directoryLockMap.value[key] || null
 })
-const taskLocked = computed(() => {
-  if (selectedDirectoryLock.value?.locked && !superAdminUser.value) {
-    return true
+const taskWriteState = computed<TaskWriteState>(() => {
+  if (currentDataset.value?.datasetId && directoryLockStatus.value !== "ready") {
+    return {
+      status: "unknown",
+      reason: directoryLockStatus.value === "failed" ? "目录锁状态获取失败" : "正在确认目录锁状态"
+    }
   }
-  return !!taskLock.value.locked
-})
-const taskLockReason = computed(() => {
-  if (selectedDirectoryLock.value?.locked && !superAdminUser.value) {
-    return String(selectedDirectoryLock.value.reason || "目录已锁定")
+  if (selectedDirectoryLock.value?.locked) {
+    return { status: "locked", reason: String(selectedDirectoryLock.value.reason || "目录已锁定") }
   }
-  return String(taskLock.value.reason || "")
+  if (taskLock.value.locked) {
+    return { status: "locked", reason: String(taskLock.value.reason || "当前任务已锁定") }
+  }
+  return { status: "unlocked", reason: "" }
 })
+const taskLocked = computed(() => !canMutateTask(taskWriteState.value))
+const taskLockReason = computed(() => String(taskWriteState.value.reason || ""))
 
 async function loadDirectoryLocks() {
   const datasetId = String(currentDataset.value?.datasetId || "")
   if (!datasetId) {
     directoryLockMap.value = {}
+    directoryLockStatus.value = "ready"
     return
   }
+  const requestGeneration = activeTaskContext.value.generation
+  directoryLockStatus.value = "loading"
   try {
     const res = await getDirectoryLocks(datasetId)
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) {
+      return
+    }
+    if (!res.success) {
+      directoryLockStatus.value = "failed"
+      return
+    }
     const next: Record<string, DirectoryLockRecord> = {}
-    ;(res.success && Array.isArray(res.data) ? res.data : []).forEach((item) => {
+    ;(Array.isArray(res.data) ? res.data : []).forEach((item) => {
       next[String(item.directoryId || "")] = item
     })
     directoryLockMap.value = next
+    directoryLockStatus.value = "ready"
   } catch {
-    directoryLockMap.value = {}
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) {
+      directoryLockStatus.value = "failed"
+    }
   }
 }
 
@@ -866,38 +918,33 @@ function optionSource(source: mapWork.DatasetSession["source"]): CurrentDataset[
 
 const activeDatasetId = computed(() => String(currentDataset.value?.datasetId || ""))
 
-const TASK_ID_STORAGE_KEY = "ksh002_current_task_id_v1"
 const TASK_TITLE_STORAGE_KEY = "ksh002_current_task_title_v1"
 
 function formatTaskDate(date = new Date()) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, "0")
   const day = String(date.getDate()).padStart(2, "0")
-  return `${year}\u5e74${month}\u6708${day}\u65e5`
-}
-
-function createDefaultTaskId() {
-  const date = new Date()
-  return `TASK-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map((value) => String(value).padStart(2, "0")).join(":")
+  return `${year}-${month}-${day} ${time}`
 }
 
 function loadTaskIdentity() {
-  const id = localStorage.getItem(TASK_ID_STORAGE_KEY) || createDefaultTaskId()
-  const defaultTitle = `${id}\uFF5C${formatTaskDate()}`
-  const title = localStorage.getItem(TASK_TITLE_STORAGE_KEY) || defaultTitle
-  localStorage.setItem(TASK_ID_STORAGE_KEY, id)
-  localStorage.setItem(TASK_TITLE_STORAGE_KEY, title)
-  return { id, title }
+  const saved = localStorage.getItem(TASK_TITLE_STORAGE_KEY)?.trim() || ""
+  // Preserve user names; regenerate old automatic task labels and time defaults.
+  const automatic = /^TASK-\d{8}｜/.test(saved) || /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(saved)
+  return { title: saved && !automatic ? saved : formatTaskDate() }
 }
 
 const taskIdentity = loadTaskIdentity()
-const currentTaskId = ref(taskIdentity.id)
 const currentTaskTitle = ref(taskIdentity.title)
 const taskTitleEditing = ref(false)
 const taskTitleDraft = ref(currentTaskTitle.value)
 const taskTitleInputRef = ref<HTMLInputElement | null>(null)
 
 function startTaskTitleEdit() {
+  if (!ensureUnlocked("修改任务名称")) {
+    return
+  }
   taskTitleDraft.value = currentTaskTitle.value
   taskTitleEditing.value = true
   nextTick(() => taskTitleInputRef.value?.focus())
@@ -907,8 +954,12 @@ function saveTaskTitle() {
   if (!taskTitleEditing.value) {
     return
   }
+  if (!ensureUnlocked("修改任务名称")) {
+    cancelTaskTitle()
+    return
+  }
   const next = String(taskTitleDraft.value || "").trim()
-  currentTaskTitle.value = next || `${currentTaskId.value}\uFF5C${formatTaskDate()}`
+  currentTaskTitle.value = next || formatTaskDate()
   localStorage.setItem(TASK_TITLE_STORAGE_KEY, currentTaskTitle.value)
   taskTitleEditing.value = false
 }
@@ -1078,6 +1129,8 @@ onMounted(() => {
 
   disposeDatasetWatch = onCurrentDatasetChange((ds) => {
     currentDataset.value = ds
+    // Invalidate in-flight requests even while the panel is hidden.
+    refreshSessions()
   })
 
   const disposeLock = onCurrentTaskLockChange((lock) => {
@@ -1124,6 +1177,7 @@ onMounted(() => {
     const detail = (evt as CustomEvent).detail
     const alertInfo = detail?.alertInfo
     const reason = alertInfo ? `告警已定稿：${alertInfo.location || ""}` : "告警已定稿"
+    setCurrentTaskLock({ locked: true, reason })
     const datasetId = String(currentDataset.value?.datasetId || "")
     const directoryId = String(selectedGroupId.value || "")
     if (datasetId && directoryId && superAdminUser.value) {
@@ -1132,7 +1186,13 @@ onMounted(() => {
         directoryType: "alert",
         locked: true,
         reason
-      }).then(() => loadDirectoryLocks()).catch(() => {})
+      }).then((res) => {
+        if (!res.success) {
+          $message(res.message || "服务端目录锁定失败，已保留本地只读保护")
+          return
+        }
+        loadDirectoryLocks()
+      }).catch(() => $message("服务端目录锁定失败，已保留本地只读保护"))
     } else {
       setCurrentTaskLock({ locked: true, reason })
     }
@@ -1540,10 +1600,10 @@ async function refreshCurrentTask() {
   taskRefreshLoading.value = true
   resetLayout()
   try {
-    systemLayerSnapshot = null
     refreshSessions()
     refreshTree()
     await Promise.all([
+      loadDirectoryLocks(),
       loadThematicsCount(),
       loadThematicsJobs(),
       loadArtifacts(),
@@ -1765,15 +1825,36 @@ function refreshSessions() {
   const all = mapWork.listImportedSessions()
   importedSessions.value = all
   sessions.value = all
-  const next = all
-  const preferred = pendingGroupId.value
-  if (preferred && next.some((session) => session.groupId === preferred)) {
-    selectedGroupId.value = preferred
-    pendingGroupId.value = ""
-    return
+  const preferred = pendingGroupId.value || selectedGroupId.value
+  const resolved = resolveTaskContext(currentDataset.value, all, preferred, activeTaskContext.value.generation)
+  const contextChanged = resolved.datasetId !== activeTaskContext.value.datasetId || resolved.groupId !== activeTaskContext.value.groupId
+  if (!contextChanged) {
+    resolved.generation = activeTaskContext.value.generation
   }
-  if (!selectedGroupId.value || !next.find((session) => session.groupId === selectedGroupId.value)) {
-    selectedGroupId.value = next[0]?.groupId || ""
+  activeTaskContext.value = resolved
+  selectedGroupId.value = resolved.groupId
+  pendingGroupId.value = ""
+  if (contextChanged) {
+    clearStepHistory()
+    artifacts.value = []
+    artifactsLoading.value = false
+    revisions.value = []
+    revisionsLoading.value = false
+    thematicsJobs.value = []
+    thematicsLoading.value = false
+    clearSelectedThematicJob()
+    thematicsCount.value = null
+    directoryLockStatus.value = "loading"
+    directoryLockMap.value = {}
+    cancelTaskTitle()
+    saveDialogOpen.value = false
+    renameDialogOpen.value = false
+    moveDialogOpen.value = false
+    deleteDialogOpen.value = false
+    createGroupDialogOpen.value = false
+    artifactLinkOpen.value = false
+    forkDialogOpen.value = false
+    loadDirectoryLocks()
   }
 }
 
@@ -2048,7 +2129,8 @@ function scheduleDatasetLayerRefresh(detail: DatasetSyncDetail) {
 }
 
 function selectSession(groupId: string) {
-  selectedGroupId.value = groupId
+  pendingGroupId.value = groupId
+  refreshSessions()
   refreshTree()
 }
 
@@ -2140,7 +2222,6 @@ const opacityValue = ref<Record<string, number>>({})
 const defaultExpandedKeys = ref<string[]>([])
 const prevExpandedKeys = ref<string[] | null>(null)
 const layerCount = ref(0)
-let systemLayerSnapshot: Set<string> | null = null
 
 function normalizeTags(input: any): string[] {
   const raw = input
@@ -2189,20 +2270,19 @@ function filterTreeByKeyword(nodes: any[], keyword: string): { tree: any[]; expa
 }
 
 function refreshTree() {
+  const previousKeys = collectTreeKeys(fullTree.value)
   const showIds: string[] = []
   const openIds: string[] = []
   const opacityMap: Record<string, number> = {}
   let count = 0
   const sessions = importedSessions.value
   const sessionGroupIds = new Set(sessions.map((session) => String(session.groupId)))
-  if (!systemLayerSnapshot) {
-    systemLayerSnapshot = mapWork.collectVisibleLayerIds(mapWork.getAllLayers(), sessionGroupIds)
-  }
+  const visibleIds = mapWork.collectVisibleLayerIds(mapWork.getAllLayers())
 
   const buildTree = (filter: (layer: any) => boolean) => {
     const result = mapWork.getLayrsTree({
       basemaps: false,
-      filter: (layer: any) => !!layer?.name && filter(layer),
+      filter: (layer: any) => !!layer?.name && visibleIds.has(String(layer.id)) && filter(layer),
       forEach: function (item: any, layer: any) {
         item.key = String(item.id)
         item.title = item.name || `\u672a\u547d\u540d(${layer?.type || "layer"})`
@@ -2224,19 +2304,19 @@ function refreshTree() {
     return Array.isArray(result?.tree) ? result.tree : []
   }
 
-  const importedNodes = sessions.flatMap((session) => {
+  const importedNodes: any[] = []
+  const resultNodes: any[] = []
+  sessions.forEach((session) => {
     const groupId = String(session.groupId)
     const tree = enableGroupDrag(applyDirOrderForTree(buildTree((layer) => mapWork.isLayerUnderGroup(layer, groupId)), groupId))
     if (!tree.length) {
-      return []
+      return
     }
     const title = `\u5bfc\u5165\uff1a${datasetDisplayName(session.datasetId, session.groupName)}`
-    return [{ id: `__task_import_${groupId}`, key: `__task_import_${groupId}`, title, name: title, group: true, open: true, disabled: true, disableCheckbox: true, children: tree }]
+    const target = session.source === "my-repository" ? resultNodes : importedNodes
+    target.push({ id: `__task_import_${groupId}`, key: `__task_import_${groupId}`, title, name: title, group: true, open: true, disabled: true, disableCheckbox: true, children: tree })
   })
   const systemTree = enableGroupDrag(buildTree((layer) => {
-    if (!systemLayerSnapshot?.has(String(layer?.id))) {
-      return false
-    }
     for (const groupId of sessionGroupIds) {
       if (mapWork.isLayerUnderGroup(layer, groupId)) {
         return false
@@ -2251,6 +2331,9 @@ function refreshTree() {
   if (systemTree.length) {
     aggregateTree.push({ id: "__task_system_root__", key: "__task_system_root__", title: "\u7cfb\u7edf\u56fe\u5c42", name: "\u7cfb\u7edf\u56fe\u5c42", group: true, open: true, disabled: true, disableCheckbox: true, children: systemTree })
   }
+  if (resultNodes.length) {
+    aggregateTree.push({ id: "__task_result_root__", key: "__task_result_root__", title: "成果图层", name: "成果图层", group: true, open: true, disabled: true, disableCheckbox: true, children: resultNodes })
+  }
   fullTree.value = aggregateTree
   treeData.value = aggregateTree
   opacityValue.value = opacityMap
@@ -2258,10 +2341,12 @@ function refreshTree() {
   checkedKeys.value = showIds
   const aliveKeys = collectTreeKeys(aggregateTree)
   if (expandedSessionId.value !== "__aggregate__") {
-    expandedKeys.value = openIds.filter((id) => aliveKeys.has(id))
+    expandedKeys.value = Array.from(aliveKeys)
     expandedSessionId.value = "__aggregate__"
   } else {
-    expandedKeys.value = expandedKeys.value.map(String).filter((id) => aliveKeys.has(id))
+    const retained = expandedKeys.value.map(String).filter((id) => aliveKeys.has(id))
+    const added = Array.from(aliveKeys).filter((id) => !previousKeys.has(id))
+    expandedKeys.value = Array.from(new Set([...retained, ...added]))
   }
   defaultExpandedKeys.value = expandedKeys.value.slice()
   if (!(globalThis as any).__mars3dLegacyCurrentTaskTree) {
@@ -2393,6 +2478,7 @@ function checkedChange(keys: string[], e: any) {
   try {
     isProcessingCheckChange = true
     processCheckedChange(keys, e)
+    refreshTree()
   } finally {
     isProcessingCheckChange = false
   }
@@ -2400,45 +2486,35 @@ function checkedChange(keys: string[], e: any) {
 
 function processCheckedChange(keys: string[], e: any) {
   const key = String(e.node?.key || "")
-  const isChecked = keys.indexOf(key) !== -1
-
-  // 处理当前节点对应的图层
-  const layer = mapWork.getLayerById(key)
-  if (layer) {
-    mapWork.updateLayerShowOnly(layer, isChecked)
-  }
-
-  // 如果是 group 节点，递归设置地图上所有子图层的显隐
-  const isGroup = e.node?.group || (layer && String(layer.type) === "group")
-  if (isGroup) {
-    const allLayers = mapWork.getAllLayers()
-    for (const child of allLayers) {
-      if (mapWork.isLayerUnderGroup(child, key)) {
-        mapWork.updateLayerShowOnly(child, isChecked)
-      }
+  const isChecked = typeof e.checked === "boolean" ? e.checked : keys.includes(key)
+  const targets = new Map<string, any>()
+  const allLayers = mapWork.getAllLayers()
+  const collect = (node: any) => {
+    const nodeKey = String(node?.key ?? "")
+    const layer = mapWork.getLayerById(nodeKey)
+    if (layer) {
+      targets.set(String(layer.id), layer)
     }
+    if (node?.group || String(layer?.type || "").toLowerCase() === "group") {
+      allLayers.filter((child) => mapWork.isLayerUnderGroup(child, nodeKey))
+        .forEach((child) => targets.set(String(child.id), child))
+    }
+    ;(node?.children || []).forEach(collect)
   }
+  collect(e.node)
+  applyLayerVisibilityChanges([...targets.values()].map((layer) => ({ layer, show: isChecked })))
+}
 
-  // 同时递归处理树节点的子节点
-  if (e.node.children && e.node.children.length) {
-    e.node.children.forEach((child: any) => {
-      const childLayer = mapWork.getLayerById(child.key)
-      if (childLayer) {
-        mapWork.updateLayerShowOnly(childLayer, isChecked)
-      }
-      // 子节点如果是 group 也递归其地图子图层
-      if (child.group) {
-        const allLayers = mapWork.getAllLayers()
-        for (const sub of allLayers) {
-          if (mapWork.isLayerUnderGroup(sub, String(child.key))) {
-            mapWork.updateLayerShowOnly(sub, isChecked)
-          }
-        }
-      }
-      if (child.children && child.children.length) {
-        processCheckedChange(keys, { node: child, checked: isChecked })
-      }
-    })
+function applyLayerVisibilityChanges(changes: LayerVisibilityChange[]): boolean {
+  try {
+    assertLayerVisibilityChanges({ getLayers: () => mapWork.getAllLayers() } as any, changes)
+    // Close first so a swap at capacity does not temporarily exceed the limit.
+    changes.filter(({ show }) => !show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, false))
+    changes.filter(({ show }) => show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, true))
+    return true
+  } catch (error: any) {
+    $message(error.message)
+    return false
   }
 }
 
@@ -2637,10 +2713,7 @@ function showOnlyUnder(node: any) {
   }
   const target = String(node.key)
   const layers = mapWork.getAllLayers().filter((l) => mapWork.isLayerUnderGroup(l, groupId))
-  layers.forEach((layer) => {
-    const shouldShow = mapWork.isLayerUnderGroup(layer, target)
-    mapWork.updateLayerShowOnly(layer, shouldShow)
-  })
+  applyLayerVisibilityChanges(layers.map((layer) => ({ layer, show: mapWork.isLayerUnderGroup(layer, target) })))
   refreshTree()
 }
 
@@ -2984,15 +3057,12 @@ watch(
       await nextTick()
       updateAnchorRect()
       installSidebarObserver()
-      const dsId = String(currentDataset.value?.datasetId || "")
-      if (dsId) {
-        mapWork.restorePersistedSessions(dsId).catch(() => {})
-      }
       refreshSessions()
       refreshTree()
       loadThematicsCount()
       loadDirectoryLocks()
       loadArtifacts()
+      if (isSectionActive("thematics")) { loadThematicsJobs() }
       if (isSectionActive("versions")) {
         loadRevisions()
       }
@@ -3000,7 +3070,7 @@ watch(
         mapPollSignature = computeMapSignature()
         mapPollTimer = window.setInterval(() => {
           const sig = computeMapSignature()
-          if (sig && sig !== mapPollSignature) {
+          if (sig !== mapPollSignature) {
             mapPollSignature = sig
             refreshSessions()
             refreshTree()
@@ -3226,14 +3296,22 @@ async function loadArtifacts() {
     artifacts.value = []
     return
   }
+  const requestGeneration = activeTaskContext.value.generation
   artifactsLoading.value = true
   try {
     const res = await getArtifacts({ datasetId, limit: 50 })
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) {
+      return
+    }
     artifacts.value = res.success && Array.isArray(res.data) ? res.data : []
   } catch {
-    artifacts.value = []
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) {
+      artifacts.value = []
+    }
   } finally {
-    artifactsLoading.value = false
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) {
+      artifactsLoading.value = false
+    }
   }
 }
 
@@ -3390,6 +3468,7 @@ function closeArtifactPreview() {
 }
 
 async function addArtifactToMap(a: Artifact) {
+  const requestGeneration = activeTaskContext.value.generation
   if (!ensureUnlocked("附件上图")) {
     return
   }
@@ -3416,6 +3495,7 @@ async function addArtifactToMap(a: Artifact) {
     $message("缺少附件地址")
     return
   }
+  if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation) || !ensureUnlocked("附件上图")) { return }
 
   const datasetToken = normalizeLayerIdToken(datasetId, "dataset")
   const groupId = `myrepo_group_${datasetToken}_artifacts`
@@ -3487,9 +3567,6 @@ async function removeArtifact(a: Artifact) {
 const artifactsCountText = computed(() => String(artifacts.value.length))
 
 const layerCountText = computed(() => {
-  if (!selectedGroupId.value) {
-    return "0"
-  }
   return String(layerCount.value)
 })
 
@@ -3497,6 +3574,7 @@ const thematicsCount = ref<number | null>(null)
 const thematicsCountText = computed(() => (thematicsCount.value === null ? "…" : String(thematicsCount.value + publishedMapsCount.value)))
 
 async function loadThematicsCount() {
+  const requestGeneration = activeTaskContext.value.generation
   const datasetId = currentDataset.value?.datasetId
   if (!datasetId || datasetId === DEFAULT_PUBLICATION_DATASET) {
     thematicsCount.value = 0
@@ -3505,9 +3583,10 @@ async function loadThematicsCount() {
   thematicsCount.value = null
   try {
     const res = await getJobs({ datasetId, limit: 200, offset: 0 })
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
     thematicsCount.value = res.success && Array.isArray(res.data) ? res.data.length : 0
   } catch {
-    thematicsCount.value = 0
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { thematicsCount.value = 0 }
   }
 }
 
@@ -3519,6 +3598,7 @@ const thematicResultExpanded = ref(true)
 const thematicsLastLayerId = ref("")
 
 async function loadThematicsJobs() {
+  const requestGeneration = activeTaskContext.value.generation
   publishedRefreshKey.value++
   const datasetId = currentDataset.value?.datasetId
   if (!datasetId || datasetId === DEFAULT_PUBLICATION_DATASET) {
@@ -3530,18 +3610,21 @@ async function loadThematicsJobs() {
   thematicsLoading.value = true
   try {
     const res = await getJobs({ datasetId, limit: 50, offset: 0 })
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
     thematicsJobs.value = res.success && Array.isArray(res.data) ? (res.data as ThematicJob[]) : []
   } catch {
-    thematicsJobs.value = []
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { thematicsJobs.value = [] }
   } finally {
-    thematicsLoading.value = false
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { thematicsLoading.value = false }
   }
+  if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
   if (!selectedThematicJobId.value && thematicsJobs.value.length) {
     await selectThematicJob(thematicsJobs.value[0])
   }
 }
 
 async function selectThematicJob(job: ThematicJob) {
+  const requestGeneration = activeTaskContext.value.generation
   if (!job?.jobId) {
     return
   }
@@ -3550,9 +3633,10 @@ async function selectThematicJob(job: ThematicJob) {
   thematicResultExpanded.value = true
   try {
     const res = await getJobResult(job.jobId)
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation) || selectedThematicJobId.value !== job.jobId) { return }
     selectedThematicResult.value = res.success ? ((res.data as any) || null) : null
   } catch {
-    selectedThematicResult.value = null
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation) && selectedThematicJobId.value === job.jobId) { selectedThematicResult.value = null }
   }
 }
 
@@ -3601,25 +3685,29 @@ function downloadThematicArtifact(a: any) {
 }
 
 function addThematicServiceLayer(serviceRef: ServiceRef) {
+  if (!ensureUnlocked("专题图上图")) {
+    return
+  }
   const url = String((serviceRef as any)?.urlTemplate || (serviceRef as any)?.url || "")
   const layerId = `thematics_${selectedThematicJobId.value || Date.now()}`
   let layer: any = null
-  if (/^data:application\/geo\+json/i.test(url)) {
-    const idx = url.indexOf(",")
-    const raw = idx >= 0 ? url.slice(idx + 1) : ""
-    try {
+  try {
+    if (/^data:application\/geo\+json/i.test(url)) {
+      const idx = url.indexOf(",")
+      const raw = idx >= 0 ? url.slice(idx + 1) : ""
       const json = JSON.parse(decodeURIComponent(raw))
       layer = mapWork.addGeoJsonLayer(layerId, json, { name: "专题服务" })
-    } catch {
-      layer = null
+    } else if (url) {
+      layer = mapWork.addXyzLayer(layerId, url, {
+        name: "专题服务",
+        minZoom: (serviceRef as any).minZoom,
+        maxZoom: (serviceRef as any).maxZoom,
+        bounds: (serviceRef as any).bounds
+      })
     }
-  } else if (url) {
-    layer = mapWork.addXyzLayer(layerId, url, {
-      name: "专题服务",
-      minZoom: (serviceRef as any).minZoom,
-      maxZoom: (serviceRef as any).maxZoom,
-      bounds: (serviceRef as any).bounds
-    })
+  } catch (error: any) {
+    $message(error.message || "上图失败")
+    return
   }
   if (layer) {
     thematicsLastLayerId.value = layerId
@@ -3716,6 +3804,7 @@ async function confirmLinkArtifact() {
 }
 
 async function loadRevisions() {
+  const requestGeneration = activeTaskContext.value.generation
   const datasetId = currentDataset.value?.datasetId
   if (!datasetId) {
     revisions.value = []
@@ -3725,6 +3814,7 @@ async function loadRevisions() {
   revisionsLoading.value = true
   try {
     const res = await listDatasetRevisions(datasetId, { limit: 50 })
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
     if (!res.success) {
       revisions.value = []
       const message = res.message || "获取版本列表失败"
@@ -3744,6 +3834,7 @@ async function loadRevisions() {
       return { revisionId: rid, title, desc }
     })
   } catch (error: any) {
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
     revisions.value = []
     const message = error?.message || "获取版本列表失败"
     if (revisionsError.value !== message) {
@@ -3751,17 +3842,19 @@ async function loadRevisions() {
     }
     revisionsError.value = message
   } finally {
-    revisionsLoading.value = false
+    if (isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { revisionsLoading.value = false }
   }
 }
 
 async function openManifestView(revisionId: string) {
+  const requestGeneration = activeTaskContext.value.generation
   const datasetId = currentDataset.value?.datasetId
   if (!datasetId) {
     return
   }
   try {
     const res = await getRevisionManifest(datasetId, revisionId)
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation)) { return }
     if (!res.success || !res.data) {
       $message(res.message || "无法获取 manifest")
       return
@@ -3779,6 +3872,7 @@ function closeManifestView() {
 }
 
 async function restoreRevision(revisionId: string) {
+  const requestGeneration = activeTaskContext.value.generation
   if (!ensureUnlocked("恢复版本")) {
     return
   }
@@ -3793,6 +3887,7 @@ async function restoreRevision(revisionId: string) {
   }
   try {
     const res = await getRevisionManifest(datasetId, revisionId)
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation) || !ensureUnlocked("恢复版本")) { return }
     if (!res.success || !res.data) {
       $message(res.message || "无法获取 manifest")
       return
@@ -3843,6 +3938,7 @@ function cancelFork() {
 }
 
 async function saveAsNewRevision(revisionId: string) {
+  const requestGeneration = activeTaskContext.value.generation
   if (!ensureUnlocked("保存版本")) {
     return
   }
@@ -3852,6 +3948,7 @@ async function saveAsNewRevision(revisionId: string) {
   }
   try {
     const res = await getRevisionManifest(datasetId, revisionId)
+    if (!isTaskContextCurrent(requestGeneration, activeTaskContext.value.generation) || !ensureUnlocked("保存版本")) { return }
     if (!res.success || !res.data) {
       $message(res.message || "无法获取 manifest")
       return
@@ -3879,15 +3976,15 @@ watch(
     }
     const dsId = String(currentDataset.value?.datasetId || "")
     if (dsId) {
-      mapWork.restorePersistedSessions(dsId).catch(() => {})
       if (eoApiConfig.autoSync) {
         connectDatasetSync(dsId)
       }
     }
-    loadDirectoryLocks()
     refreshSessions()
     refreshTree()
+    loadDirectoryLocks()
     loadThematicsCount()
+    if (isSectionActive("thematics")) { loadThematicsJobs() }
     loadArtifacts()
     if (isSectionActive("versions")) {
       loadRevisions()
@@ -3895,18 +3992,6 @@ watch(
   }
 )
 
-watch(
-  () => selectedGroupId.value,
-  () => {
-    if (selectedDirectoryLock.value?.locked && !superAdminUser.value) {
-      setCurrentTaskLock({ locked: true, reason: selectedDirectoryLock.value.reason || "目录已锁定" })
-      return
-    }
-    if (taskLock.value.reason === "目录已锁定" || String(taskLock.value.reason || "").startsWith("告警已定稿")) {
-      setCurrentTaskLock({ locked: false })
-    }
-  }
-)
 </script>
 
 <style scoped>

@@ -23,7 +23,7 @@ describe("Sidebar a11y", () => {
     localStorage.clear()
   })
 
-  it("renders dashed placeholder when no current dataset", () => {
+  it("offers current task without an imported dataset so system layers can be inspected", () => {
     const wrapper = mount(Sidebar, {
       props: { collapsed: false },
       global: {
@@ -33,9 +33,9 @@ describe("Sidebar a11y", () => {
       }
     })
 
-    expect(wrapper.findAll(".menu-placeholder").length).toBe(1)
+    expect(wrapper.findAll(".menu-placeholder").length).toBe(0)
     const current = wrapper.findAll("button.menu-item").find((b) => (b.attributes("aria-label") || "").includes("当前任务"))
-    expect(current).toBeUndefined()
+    expect(current).toBeTruthy()
   })
 
   it("does not reserve current-task placeholder icon when sidebar is collapsed", () => {
@@ -51,7 +51,7 @@ describe("Sidebar a11y", () => {
     expect(wrapper.findAll(".menu-placeholder").length).toBe(0)
     expect(wrapper.findAll(".menu-icon.is-placeholder").length).toBe(0)
     const current = wrapper.findAll("button.menu-item").find((b) => (b.attributes("aria-label") || "").includes("当前任务"))
-    expect(current).toBeUndefined()
+    expect(current).toBeTruthy()
   })
 
   it("renders current dataset button when dataset exists", async () => {

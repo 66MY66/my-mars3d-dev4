@@ -2,6 +2,7 @@ import * as mars3d from "mars3d"
 import type { Manifest } from "../dataset-repository/types/eoapi-types"
 import { buildScopedGroupId } from "../dataset-repository/services/layer-id"
 import { restoreWorkspace } from "../dataset-repository/workspace"
+import { assertLayerVisibilityChanges } from "../dataset-repository/services/layer-constraints"
 
 export type DatasetSessionSource = "repository" | "my-repository" | "unknown"
 
@@ -99,7 +100,8 @@ export function collectVisibleLayerIds(layers: any[], excludedGroupIds: Set<stri
   const result = new Set<string>()
   layerList.forEach((layer) => {
     const id = String(layer?.id ?? "")
-    if (!id || layer?.show === false || excluded.has(id)) {
+    const type = String(layer?.type ?? layer?.options?.type ?? "").toLowerCase()
+    if (!id || layer?.show === false || excluded.has(id) || type === "group" || type === "grouplayer") {
       return
     }
     const lineage: string[] = [id]
@@ -112,6 +114,9 @@ export function collectVisibleLayerIds(layers: any[], excludedGroupIds: Set<stri
       const parent = byId.get(parentKey)
       if (!parent) {
         break
+      }
+      if (parent.show === false || lineage.includes(parentKey)) {
+        return
       }
       lineage.push(parentKey)
       parentId = parent?.pid ?? parent?.options?.pid
@@ -264,6 +269,7 @@ export function updateLayerShowOnly(layer: any, show: boolean) {
   if (!map || !layer) {
     return
   }
+  assertLayerVisibilityChanges(map, [{ layer, show }])
   try {
     if (show) {
       if (!layer.isAdded) {
@@ -672,6 +678,7 @@ export function batchSetLayerShow(layerIds: Array<string | number>, show: boolea
     return
   }
   const ids = Array.isArray(layerIds) ? layerIds : []
+  assertLayerVisibilityChanges(map, ids.map((id) => ({ layer: getLayerById(id), show })))
   for (const id of ids) {
     const layer = getLayerById(id)
     if (!layer) {
@@ -895,6 +902,7 @@ export function addGeoJsonLayer(id: string, data: any, options?: { name?: string
   if (!map) {
     return null
   }
+  assertLayerVisibilityChanges(map, [{ layer: getLayerById(id) || { id, type: "geojson", pid: options?.pid }, show: true }])
   try {
     const existing = getLayerById(id)
     if (existing) {
@@ -951,6 +959,7 @@ export function addXyzLayer(
   if (!map) {
     return null
   }
+  assertLayerVisibilityChanges(map, [{ layer: getLayerById(id) || { id, type: "xyz", pid: options?.pid }, show: true }])
   try {
     const existing = getLayerById(id)
     if (existing) {

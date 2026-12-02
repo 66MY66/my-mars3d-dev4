@@ -4,6 +4,7 @@
  * @author 火星渣渣灰 2022-01-10
  */
 import * as mars3d from "mars3d"
+import { assertLayerVisibilityChanges } from "../dataset-repository/services/layer-constraints"
 const Cesium = mars3d.Cesium
 
 let map: mars3d.Map // 地图对象
@@ -214,6 +215,7 @@ export function flyToThermalMonitor() {
 
 // 更新图层勾选状态（带飞到功能）
 export function updateLayerShow(layer, show) {
+  assertLayerVisibilityChanges(map, [{ layer, show }])
   if (show) {
     if (!layer.isAdded) {
       map.addLayer(layer)
@@ -230,6 +232,7 @@ export function updateLayerShow(layer, show) {
 
 // 更新图层勾选状态（仅显隐，不飞到）
 export function updateLayerShowOnly(layer, show) {
+  assertLayerVisibilityChanges(map, [{ layer, show }])
   if (show) {
     if (!layer.isAdded) {
       map.addLayer(layer)

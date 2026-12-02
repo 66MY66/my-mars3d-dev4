@@ -10,6 +10,7 @@ import { applyDefaultRasterStyleOptions } from "../services/layer-style-defaults
 import { ensureUniqueMapLayerId, normalizeLayerIdToken } from "../services/layer-id"
 import { findSourceRegistryEntry } from "../services/source-registry"
 import { createMvtLayer } from "../services/mvt-layer"
+import { assertLayerCapacity, countManifestLayers } from "../services/layer-constraints"
 
 const Cesium = mars3d.Cesium
 
@@ -76,6 +77,9 @@ export async function restoreWorkspace(
   } = options
 
   try {
+    if (restoreLayers) {
+      assertLayerCapacity(map, { incomingCount: countManifestLayers(manifest), strategy, actionLabel: "恢复图层" })
+    }
     if (strategy !== "replace" && Array.isArray(manifest.layers)) {
       const source = manifest.layers
         .map((layer: any) => layer?.options)
