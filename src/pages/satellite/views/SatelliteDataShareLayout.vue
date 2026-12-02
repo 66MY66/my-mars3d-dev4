@@ -173,9 +173,10 @@
         </a-form-item>
         <a-form-item label="状态">
           <a-select v-model:value="statusEditValue">
-            <a-select-option value="私有">私有</a-select-option>
             <a-select-option value="共享">共享</a-select-option>
+            <a-select-option value="私有">私有</a-select-option>
             <a-select-option value="审核中">审核中</a-select-option>
+            <a-select-option value="已退回">已退回</a-select-option>
           </a-select>
         </a-form-item>
       </a-form>
@@ -287,7 +288,7 @@ export default {
       mySharedData: [],
       myShareFilters: { keyword: "", dateRange: [], format: undefined },
       myShareColumns: [
-        { title: "数据集名称", dataIndex: "dataName", key: "dataName", ellipsis: true },
+        { title: "数据集名称", dataIndex: "dataName", key: "dataName", width: 180, ellipsis: true },
         { title: "内容描述", dataIndex: "description", key: "description", ellipsis: true },
         { title: "发布时间", dataIndex: "createdAt", key: "createdAt", width: 180 },
         { title: "状态", dataIndex: "status", key: "status", width: 100 },
@@ -385,7 +386,7 @@ export default {
       this.loading = true
       try {
         const page = await shareApi.list({ pageNo: 1, pageSize: 500 })
-        this.mySharedData = page.records.map((record) => ({ ...record, status: record.status === "未发布" ? "未发布" : record.shareType }))
+        this.mySharedData = page.records.map((record) => ({ ...record, status: this.normalizeMyShareStatus(record) }))
         this.accessLogs = this.mySharedData.map((record) => ({
           ...record,
           shareCount: 1,
@@ -402,17 +403,25 @@ export default {
       const dt = new Date(value)
       return Number.isFinite(dt.getTime()) ? dt.toLocaleString() : "-"
     },
+    normalizeMyShareStatus(record) {
+      const status = String(record?.status || "").trim()
+      const shareType = String(record?.shareType || "").trim()
+      if (status === "共享" || status === "私有" || status === "审核中" || status === "已退回") { return status }
+      if (status === "rejected" || status === "returned" || record?.rejectionReason) { return "已退回" }
+      if (status === "未发布" || status === "reviewing" || status === "pending") { return "审核中" }
+      const visibility = shareType || status
+      if (visibility === "私有" || visibility === "私人" || visibility === "private") { return "私有" }
+      if (visibility === "共享" || visibility === "public" || visibility === "shared" || visibility === "已发布") { return "共享" }
+      return "私有"
+    },
     shareStatusText(status) {
-      const value = String(status || "")
-      if (value === "私有" || value === "私人" || value === "private") { return "私有" }
-      if (value === "共享" || value === "public") { return "共享" }
-      if (value === "审核中" || value === "未发布") { return "审核中" }
-      return value || "私有"
+      return this.normalizeMyShareStatus({ status })
     },
     shareStatusColor(status) {
       const label = this.shareStatusText(status)
       if (label === "共享") { return "green" }
       if (label === "审核中") { return "gold" }
+      if (label === "已退回") { return "red" }
       return "default"
     },
     viewShareDetail(record) {

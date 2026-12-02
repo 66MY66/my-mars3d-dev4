@@ -1644,6 +1644,65 @@ export default {
       :deep(.ant-table-wrapper) {
         width: 100%;
       }
+
+      :deep(.ant-table-pagination.ant-pagination) {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+        height: 32px;
+        min-height: 32px;
+        margin: 12px 0 0;
+      }
+
+      :deep(.ant-pagination-prev),
+      :deep(.ant-pagination-next),
+      :deep(.ant-pagination-item),
+      :deep(.ant-pagination-jump-prev),
+      :deep(.ant-pagination-jump-next) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 24px;
+        margin-inline-end: 8px;
+        line-height: 22px;
+      }
+
+      :deep(.ant-pagination-options) {
+        display: inline-flex;
+        align-items: center;
+        height: 24px;
+        margin-inline-start: 0;
+      }
+
+      :deep(.ant-pagination-options-size-changer) {
+        height: 24px;
+        margin-inline-end: 8px;
+      }
+
+      :deep(.ant-pagination-options .ant-select-selector) {
+        height: 24px !important;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+
+      :deep(.ant-pagination-options .ant-select-selection-item),
+      :deep(.ant-pagination-options .ant-select-selection-placeholder) {
+        line-height: 22px !important;
+      }
+
+      :deep(.ant-pagination-options-quick-jumper) {
+        height: 24px;
+        line-height: 24px;
+      }
+
+      :deep(.ant-pagination-options-quick-jumper input) {
+        height: 24px;
+        margin-inline: 8px;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
     }
   }
 

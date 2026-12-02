@@ -179,17 +179,27 @@
           :data-source="searchResults"
           :pagination="paginationConfig"
           :loading="loading"
+          :scroll="{ x: 1560 }"
+          table-layout="fixed"
           row-key="metadataId"
           @change="handleTableChange"
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'satellite'">
-              <a-tag size="small">{{ record.satellite }}</a-tag>
+              <a-tooltip :title="record.satellite">
+                <span class="cell-ellipsis">
+                  <a-tag size="small">{{ record.satellite }}</a-tag>
+                </span>
+              </a-tooltip>
             </template>
             <template v-else-if="column.key === 'dataType'">
-              <a-tag :color="record.dataType === '光学' ? 'green' : 'orange'" size="small">
-                {{ record.dataType }}
-              </a-tag>
+              <a-tooltip :title="record.dataType">
+                <span class="cell-ellipsis">
+                  <a-tag :color="record.dataType === '光学' ? 'green' : 'orange'" size="small">
+                    {{ record.dataType }}
+                  </a-tag>
+                </span>
+              </a-tooltip>
             </template>
             <template v-else-if="column.key === 'resolution'">
               {{ record.resolution }}m
@@ -373,18 +383,18 @@ export default {
 
       // 表格列
       columns: [
-        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 180 },
-        { title: "卫星", dataIndex: "satellite", key: "satellite", width: 100 },
-        { title: "传感器", dataIndex: "sensor", key: "sensor", width: 100 },
-        { title: "分辨率", dataIndex: "resolution", key: "resolution", width: 100 },
-        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 100 },
-        { title: "获取时间", dataIndex: "acquisitionTime", key: "acquisitionTime", width: 160 },
-        { title: "云量", dataIndex: "cloudCover", key: "cloudCover", width: 80 },
-        { title: "区域", dataIndex: "region", key: "region", width: 120 },
-        { title: "目录路径", dataIndex: "catalogPath", key: "catalogPath", width: 200, ellipsis: true },
-        { title: "上图图层", key: "mapLayers", width: 100 },
-        { title: "下载", key: "downloads", width: 80 },
-        { title: "操作", key: "operation", fixed: "right", width: 220 }
+        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 196, ellipsis: true },
+        { title: "卫星", dataIndex: "satellite", key: "satellite", width: 112, ellipsis: true },
+        { title: "传感器", dataIndex: "sensor", key: "sensor", width: 92, ellipsis: true },
+        { title: "分辨率", dataIndex: "resolution", key: "resolution", width: 80 },
+        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 152, ellipsis: true },
+        { title: "获取时间", dataIndex: "acquisitionTime", key: "acquisitionTime", width: 196, ellipsis: true },
+        { title: "云量", dataIndex: "cloudCover", key: "cloudCover", width: 72 },
+        { title: "区域", dataIndex: "region", key: "region", width: 132, ellipsis: true },
+        { title: "目录路径", dataIndex: "catalogPath", key: "catalogPath", width: 168, ellipsis: true },
+        { title: "上图图层", key: "mapLayers", width: 92 },
+        { title: "下载", key: "downloads", width: 68 },
+        { title: "操作", key: "operation", fixed: "right", width: 200 }
       ],
 
       // 分页配置
@@ -711,6 +721,27 @@ export default {
 
   .results-card {
     margin-top: 16px;
+
+    .cell-ellipsis {
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: bottom;
+    }
+
+    :deep(.ant-table-cell) {
+      overflow: hidden;
+    }
+
+    :deep(.cell-ellipsis .ant-tag) {
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: bottom;
+    }
   }
 }
 </style>

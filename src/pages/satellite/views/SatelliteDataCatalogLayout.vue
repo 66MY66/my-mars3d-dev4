@@ -158,6 +158,7 @@
             <div class="metadata-pagination">
               <a-pagination
                 v-bind="paginationConfig"
+                size="small"
                 :disabled="loading"
                 :show-total="total => `共 ${total} 条`"
                 @change="handleMetadataPageChange"
@@ -288,13 +289,13 @@ export default {
 
       associatedMetadata: [],
       metadataColumns: [
-        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: 140, ellipsis: true },
-        { title: "数据名称", dataIndex: "title", key: "dataName", width: "24%" },
-        { title: "所属目录", dataIndex: "collectionId", key: "collectionId", width: 120, ellipsis: true },
-        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: 88 },
-        { title: "数据介绍", key: "description" },
-        { title: "关联时间", dataIndex: "associateTime", key: "associateTime", width: 164, ellipsis: true },
-        { title: "操作", key: "operation", width: 140 }
+        { title: "元数据ID", dataIndex: "metadataId", key: "metadataId", width: "15%", ellipsis: true },
+        { title: "数据名称", dataIndex: "title", key: "dataName", width: "15%", ellipsis: true },
+        { title: "所属目录", dataIndex: "collectionId", key: "collectionId", width: "12%", ellipsis: true },
+        { title: "数据类型", dataIndex: "dataType", key: "dataType", width: "10%", ellipsis: true },
+        { title: "数据介绍", key: "description", width: "16%", ellipsis: true },
+        { title: "关联时间", dataIndex: "associateTime", key: "associateTime", width: "14%", ellipsis: true },
+        { title: "操作", key: "operation", width: "18%" }
       ],
 
       paginationConfig: {
@@ -302,7 +303,8 @@ export default {
         pageSize: 10,
         total: 0,
         showSizeChanger: true,
-        showQuickJumper: true,
+        showQuickJumper: false,
+        showLessItems: true,
         pageSizeOptions: ["10", "20", "50"]
       },
 
@@ -808,18 +810,38 @@ export default {
 .metadata-table-scroll {
   flex: 1 1 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 
-  :deep(.ant-table-wrapper) {
-    min-width: 1050px;
+  :deep(.ant-table-wrapper),
+  :deep(.ant-table),
+  :deep(.ant-table-container),
+  :deep(.ant-table-content) {
+    width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  :deep(table) {
+    width: 100% !important;
+    table-layout: fixed;
   }
 
   :deep(.ant-table-cell) {
+    overflow: hidden;
     vertical-align: middle;
   }
 
   :deep(.ant-table-thead > tr > th) {
     white-space: nowrap;
+  }
+
+  :deep(.ant-tag) {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
   }
 
   :deep(.ant-table-thead) {
@@ -841,15 +863,45 @@ export default {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px 0;
+    flex-wrap: nowrap;
+    gap: 8px;
+    height: 32px;
     margin: 0;
   }
 
-  :deep(.ant-pagination-options),
-  :deep(.ant-pagination-options-quick-jumper) {
+  :deep(.ant-pagination-total-text),
+  :deep(.ant-pagination-prev),
+  :deep(.ant-pagination-next),
+  :deep(.ant-pagination-item),
+  :deep(.ant-pagination-jump-prev),
+  :deep(.ant-pagination-jump-next),
+  :deep(.ant-pagination-options) {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    height: 24px;
+    margin-inline: 0;
+    line-height: 22px;
+  }
+
+  :deep(.ant-pagination-item),
+  :deep(.ant-pagination-prev),
+  :deep(.ant-pagination-next) {
+    min-width: 24px;
+  }
+
+  :deep(.ant-pagination-options-size-changer) {
+    height: 24px;
+  }
+
+  :deep(.ant-pagination-options .ant-select-selector) {
+    height: 24px !important;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  :deep(.ant-pagination-options .ant-select-selection-item) {
+    line-height: 22px !important;
   }
 }
 
