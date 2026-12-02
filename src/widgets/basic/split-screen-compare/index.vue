@@ -235,6 +235,7 @@ import { eoapiGet } from "../dataset-repository/services/eoapi-client"
 import { getCollection, getItems, getLocalManifests } from "../dataset-repository/services/eoapi-datasets"
 import { StacCollection, StacItem, StacItemsResponse, StacCollectionsResponse } from "../dataset-repository/types/eoapi-types"
 import { resolveCompareTileUrl } from "./compare-tile-url"
+import { hasDisplayImagery, keepCollectionsWithSample } from "../imagery-catalog"
 import {
   getLayerStatusText,
   isSameImageSelection,
@@ -641,7 +642,8 @@ async function fetchSplitItems(collectionId: string): Promise<StacItem[]> {
   const result = await eoapiGet<StacItemsResponse>(`/collections/${collectionId}/items`, {
     params: { limit: 50 }
   })
-  return result.success && result.data ? (result.data.features || []) : []
+  const features = result.success && result.data ? (result.data.features || []) : []
+  return features.filter((item) => hasDisplayImagery(item))
 }
 
 async function loadCollections() {
@@ -650,9 +652,9 @@ async function loadCollections() {
     const merged: StacCollection[] = []
     try {
       const result = await eoapiGet<StacCollectionsResponse>("/collections")
-      if (result.success && result.data?.collections) {
-        merged.push(...result.data.collections)
-      }
+      const remote = result.success && result.data?.collections ? result.data.collections : []
+      const withImagery = await keepCollectionsWithSample(remote, (id) => fetchSplitItems(id), hasDisplayImagery)
+      merged.push(...withImagery)
     } catch (error) {
       console.error("[分屏对比] 加载远程数据集失败:", error)
     }

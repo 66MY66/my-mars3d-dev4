@@ -282,6 +282,7 @@ import { POPUP_PANEL_RESIZE_HANDLES } from "@mars/common/constants/popup-resize-
 import { getCollections as getRemoteCollections, getCollection, getItems, getLocalManifests } from "../dataset-repository/services/eoapi-datasets"
 import { StacCollection, StacItem } from "../dataset-repository/types/eoapi-types"
 import { findNextAvailableFrameIndex, getTimelineStatusText } from "./status"
+import { hasTimelinePlayableItem, keepCollectionsWithSample } from "../imagery-catalog"
 
 // 生命周期钩子
 useLifecycle(mapWork)
@@ -806,7 +807,10 @@ async function loadCollections() {
       seen.add(id)
       return true
     })
-    collections.value = merged
+    collections.value = await keepCollectionsWithSample(merged, async (id) => {
+      const sample = await getItems(id, { limit: 20 })
+      return sample.success && Array.isArray(sample.data) ? sample.data : []
+    }, hasTimelinePlayableItem)
   } catch {
   } finally {
     loadingCollections.value = false
@@ -837,7 +841,8 @@ async function handleCollectionChange(collectionId: string | undefined) {
   loadingItems.value = true
   try {
     const result = await getItems(collectionId, { limit: 200 })
-    items.value = result.success && Array.isArray(result.data) ? result.data : []
+    const rows = result.success && Array.isArray(result.data) ? result.data : []
+    items.value = rows.filter((item) => hasTimelinePlayableItem(item))
     updateTimeRangeFromItems()
     if (effectiveItems.value.length > 0) {
       loadCurrentItem()
