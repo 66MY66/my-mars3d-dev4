@@ -10,8 +10,6 @@ let leftImagery: any | null = null
 let rightImagery: any | null = null
 let splitPosition = 0.5
 let dualViewMode = false
-let leftErrorOff: any = null
-let rightErrorOff: any = null
 let stopCompareLogoGuard: (() => void) | null = null
 
 /** 双视图时将 locationBar 挂到公共父容器，避免只落在左侧视图内 */
@@ -71,12 +69,12 @@ export function resizeMapView(): void {
   }
 }
 
-export function loadLeftLayer(id: string, collectionId: string, itemId: string, tileUrl?: string): boolean {
-  return loadSide("left", id, collectionId, itemId, tileUrl)
+export function loadLeftLayer(id: string, collectionId: string, itemId: string, tileUrl?: string, opacity01 = 1): boolean {
+  return loadSide("left", id, collectionId, itemId, tileUrl, opacity01)
 }
 
-export function loadRightLayer(id: string, collectionId: string, itemId: string, tileUrl?: string): boolean {
-  return loadSide("right", id, collectionId, itemId, tileUrl)
+export function loadRightLayer(id: string, collectionId: string, itemId: string, tileUrl?: string, opacity01 = 1): boolean {
+  return loadSide("right", id, collectionId, itemId, tileUrl, opacity01)
 }
 
 export function setLayerOpacity(side: "left" | "right", opacity01: number): void {
@@ -105,7 +103,6 @@ export function clearSideLayer(side: "left" | "right"): void {
 function removeSideLayer(side: "left" | "right"): void {
   const viewer = getViewerForSide(side)
   const layer = side === "left" ? leftImagery : rightImagery
-  const errorOff = side === "left" ? leftErrorOff : rightErrorOff
 
   if (viewer && layer) {
     try {
@@ -114,19 +111,10 @@ function removeSideLayer(side: "left" | "right"): void {
     }
   }
 
-  if (errorOff) {
-    try {
-      errorOff()
-    } catch {
-    }
-  }
-
   if (side === "left") {
     leftImagery = null
-    leftErrorOff = null
   } else {
     rightImagery = null
-    rightErrorOff = null
   }
 }
 
@@ -341,7 +329,7 @@ function resetSceneSplit(viewer: any | null): void {
   }
 }
 
-function loadSide(side: "left" | "right", id: string, collectionId: string, itemId: string, tileUrl?: string): boolean {
+function loadSide(side: "left" | "right", id: string, collectionId: string, itemId: string, tileUrl?: string, opacity01 = 1): boolean {
   if (!map || !Cesium) {
     return false
   }
@@ -363,29 +351,20 @@ function loadSide(side: "left" | "right", id: string, collectionId: string, item
       tilingScheme: new Cesium.WebMercatorTilingScheme(),
       maximumLevel: levelMatch ? Number(levelMatch[1]) : 18
     })
-    const off = provider?.errorEvent?.addEventListener?.((err: any) => {
-      try {
-        const msg = String(err?.message || err?.error?.message || err?.error || "影像加载失败")
-        window.dispatchEvent(new CustomEvent("ksh003:split-compare-error", { detail: { side, message: msg, collectionId, itemId } }))
-      } catch {
-      }
-    })
     const imageryLayer = viewer.imageryLayers.addImageryProvider(provider)
     if (!dualViewMode) {
       imageryLayer.splitDirection =
         side === "left" ? Cesium.ImagerySplitDirection.LEFT : Cesium.ImagerySplitDirection.RIGHT
     }
-    imageryLayer.alpha = 1
+    imageryLayer.alpha = clamp01(opacity01)
     imageryLayer._kshId = String(id || "")
 
     removeSideLayer(side)
 
     if (side === "left") {
       leftImagery = imageryLayer
-      leftErrorOff = off || null
     } else {
       rightImagery = imageryLayer
-      rightErrorOff = off || null
     }
 
     applySplitPosition()

@@ -225,4 +225,41 @@ describe("mars-dialog a11y", () => {
 
     wrapper.unmount()
   })
+
+  it("pins the current offset before releasing a right anchor on drag start", async () => {
+    ensureWarpper()
+
+    const wrapper = mount(MarsDialog, {
+      attachTo: document.body,
+      props: {
+        visible: true,
+        title: "专题制图工作台",
+        animation: false,
+        persistLayout: false,
+        draggable: true,
+        position: { top: 12, right: 12 },
+        width: 500
+      },
+      global: {
+        stubs: {
+          teleport: true,
+          "mars-icon": { template: "<span></span>" }
+        }
+      }
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const root = wrapper.element.querySelector(".mars-dialog") as HTMLElement
+    Object.defineProperty(root, "offsetLeft", { configurable: true, value: 900 })
+    Object.defineProperty(root, "offsetTop", { configurable: true, value: 12 })
+    const header = root.querySelector(".mars-dialog__header") as HTMLElement
+    header.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 1000, clientY: 30 }))
+
+    expect(root.style.left).toBe("900px")
+    expect(root.style.top).toBe("12px")
+    expect(root.style.right).toBe("auto")
+
+    document.documentElement.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+    wrapper.unmount()
+  })
 })

@@ -234,6 +234,7 @@ import { POPUP_PANEL_RESIZE_HANDLES } from "@mars/common/constants/popup-resize-
 import { eoapiGet } from "../dataset-repository/services/eoapi-client"
 import { getCollection, getItems, getLocalManifests } from "../dataset-repository/services/eoapi-datasets"
 import { StacCollection, StacItem, StacItemsResponse, StacCollectionsResponse } from "../dataset-repository/types/eoapi-types"
+import { resolveCompareTileUrl } from "./compare-tile-url"
 import {
   getLayerStatusText,
   isSameImageSelection,
@@ -688,8 +689,10 @@ async function loadCollections() {
 async function handleLeftCollectionChange(collectionId: string | undefined) {
   leftItem.value = undefined
   leftItems.value = []
+  mapWork.clearSideLayer("left")
 
   if (!collectionId) {
+    persistStateToStorage()
     return
   }
 
@@ -706,14 +709,17 @@ async function handleLeftCollectionChange(collectionId: string | undefined) {
 
 function handleLeftItemChange(itemId: string | undefined) {
   if (!itemId || !leftCollection.value) {
+    mapWork.clearSideLayer("left")
+    persistStateToStorage()
     return
   }
   if (isSameImageSelection(leftCollection.value, itemId, rightCollection.value, rightItem.value)) {
     $message(SPLIT_COMPARE_SAME_IMAGE_TEXT)
   }
 
-  const tileUrl = visualTileUrl(leftItems.value.find((item) => item.id === itemId))
-  const success = mapWork.loadLeftLayer(`${leftCollection.value}_${itemId}`, leftCollection.value, itemId, tileUrl || undefined)
+  const item = leftItems.value.find((entry) => entry.id === itemId)
+  const tileUrl = resolveCompareTileUrl(item, leftCollection.value, itemId)
+  const success = mapWork.loadLeftLayer(`${leftCollection.value}_${itemId}`, leftCollection.value, itemId, tileUrl, leftOpacity.value / 100)
 
   if (success) {
     $message(`左侧已加载: ${itemId}`)
@@ -731,8 +737,10 @@ function handleLeftOpacityChange(value: number) {
 async function handleRightCollectionChange(collectionId: string | undefined) {
   rightItem.value = undefined
   rightItems.value = []
+  mapWork.clearSideLayer("right")
 
   if (!collectionId) {
+    persistStateToStorage()
     return
   }
 
@@ -749,14 +757,17 @@ async function handleRightCollectionChange(collectionId: string | undefined) {
 
 function handleRightItemChange(itemId: string | undefined) {
   if (!itemId || !rightCollection.value) {
+    mapWork.clearSideLayer("right")
+    persistStateToStorage()
     return
   }
   if (isSameImageSelection(leftCollection.value, leftItem.value, rightCollection.value, itemId)) {
     $message(SPLIT_COMPARE_SAME_IMAGE_TEXT)
   }
 
-  const tileUrl = visualTileUrl(rightItems.value.find((item) => item.id === itemId))
-  const success = mapWork.loadRightLayer(`${rightCollection.value}_${itemId}`, rightCollection.value, itemId, tileUrl || undefined)
+  const item = rightItems.value.find((entry) => entry.id === itemId)
+  const tileUrl = resolveCompareTileUrl(item, rightCollection.value, itemId)
+  const success = mapWork.loadRightLayer(`${rightCollection.value}_${itemId}`, rightCollection.value, itemId, tileUrl, rightOpacity.value / 100)
 
   if (success) {
     $message(`右侧已加载: ${itemId}`)
@@ -776,14 +787,10 @@ function handleSliderChange(value: number) {
 }
 
 function snapSplitValue(value: number): number {
-  const v = Math.max(0, Math.min(100, Math.round(value)))
-  const snapPoints = [0, 50, 100]
-  for (const sp of snapPoints) {
-    if (Math.abs(v - sp) <= 3) {
-      return sp
-    }
+  if (!Number.isFinite(value)) {
+    return 50
   }
-  return v
+  return Math.max(0, Math.min(100, Math.round(value)))
 }
 
 function handleClear() {
@@ -859,18 +866,9 @@ function handleSplitCompareError(e: Event) {
   if (side !== "left" && side !== "right") {
     return
   }
-  if (side === "left") {
-    leftItem.value = undefined
-    mapWork.clearSideLayer("left")
-  } else {
-    rightItem.value = undefined
-    mapWork.clearSideLayer("right")
-  }
-  persistStateToStorage()
   if (detail?.message) {
     console.error(`[分屏对比] ${side === "left" ? "左侧" : "右侧"}影像加载失败:`, detail.message)
   }
-  $message(SPLIT_COMPARE_FAILURE_TEXT)
 }
 
 function notifyPanelFront() {

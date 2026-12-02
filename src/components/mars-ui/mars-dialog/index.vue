@@ -847,7 +847,10 @@ function dragStart(event: any) {
   const bl = pb.offsetLeft
   const bt = pb.offsetTop
 
-  // 清除锚定对侧，避免 left + right 同时生效导致拉伸变形
+  // 先钉住当前屏幕坐标，再解除 right/bottom。
+  // 仅清掉 right 时 left 仍是 auto，右锚定弹窗会在按下瞬间掉到容器左侧，直到第一次移动才回来。
+  pb.style.left = autoUnit(bl)
+  pb.style.top = autoUnit(bt)
   pb.style.right = "auto"
   pb.style.bottom = "auto"
 

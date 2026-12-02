@@ -55,88 +55,100 @@
     </template>
 
     <div class="content" :class="{ 'content--dock': isBottomDocked }">
-      <div class="row row-top">
-        <a-select
-          v-model:value="selectedCollection"
-          placeholder="选择数据集"
-          size="small"
-          allow-clear
-          :loading="loadingCollections"
-          class="collection-select"
-          @change="handleCollectionChange"
-        >
-          <a-select-option v-for="c in collections" :key="c.id" :value="c.id">
-            {{ c.title || c.id }}
-          </a-select-option>
-        </a-select>
+      <section class="panel-card source-card" aria-label="数据与时间">
+        <div class="source-row">
+          <label class="field field--collection">
+            <span class="field-label">数据集</span>
+            <a-select
+              v-model:value="selectedCollection"
+              placeholder="选择要演化的数据集"
+              size="small"
+              allow-clear
+              :loading="loadingCollections"
+              class="collection-select"
+              @change="handleCollectionChange"
+            >
+              <a-select-option v-for="c in collections" :key="c.id" :value="c.id">
+                {{ c.title || c.id }}
+              </a-select-option>
+            </a-select>
+          </label>
 
-        <a-select v-model:value="granularity" size="small" class="granularity-select" @change="handleGranularityChange">
-          <a-select-option value="hour">Hour</a-select-option>
-          <a-select-option value="day">Day</a-select-option>
-          <a-select-option value="month">Month</a-select-option>
-          <a-select-option value="year">Year</a-select-option>
-        </a-select>
+          <label class="field field--granularity">
+            <span class="field-label">步长</span>
+            <a-select v-model:value="granularity" size="small" class="granularity-select" @change="handleGranularityChange">
+              <a-select-option value="hour">小时</a-select-option>
+              <a-select-option value="day">日</a-select-option>
+              <a-select-option value="month">月</a-select-option>
+              <a-select-option value="year">年</a-select-option>
+            </a-select>
+          </label>
 
-        <button
-          type="button"
-          class="keyframe-toggle"
-          :class="{ 'is-active': onlyKeyframes }"
-          :aria-pressed="onlyKeyframes"
-          @click="onlyKeyframes = !onlyKeyframes"
-        >
-          <span class="keyframe-toggle__thumb" />
-          <span class="keyframe-toggle__label">仅关键帧</span>
-        </button>
-      </div>
-
-      <div class="row time-range">
-        <div class="range-item">
-          <span class="label">开始</span>
-          <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
+          <button
+            type="button"
+            class="keyframe-toggle"
+            :class="{ 'is-active': onlyKeyframes }"
+            :aria-pressed="onlyKeyframes"
+            @click="onlyKeyframes = !onlyKeyframes"
+          >
+            <span class="keyframe-toggle__thumb" />
+            <span class="keyframe-toggle__label">仅关键帧</span>
+          </button>
         </div>
-        <div class="range-item">
-          <span class="label">结束</span>
-          <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
-        </div>
-      </div>
 
-      <div v-if="loadingItems" class="loading-state">
+        <div class="time-range">
+          <label class="field">
+            <span class="field-label">开始</span>
+            <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
+          </label>
+          <span class="range-sep" aria-hidden="true">至</span>
+          <label class="field">
+            <span class="field-label">结束</span>
+            <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
+          </label>
+        </div>
+      </section>
+
+      <div v-if="loadingItems" class="panel-card loading-state">
         <mars-icon icon="loading" spin />
-        <span>加载影像列表...</span>
+        <span>正在加载影像列表</span>
       </div>
 
-      <div v-else-if="selectedCollection && effectiveItems.length === 0" class="empty-state">
-        <a-empty description="该数据集无可用影像数据" />
+      <div v-else-if="selectedCollection && effectiveItems.length === 0" class="panel-card empty-state">
+        <a-empty description="该时间范围内没有可播放的影像" />
       </div>
 
       <div v-else class="player">
-        <div class="row progress">
-          <div class="play-controls">
-            <mars-button size="small" @click="handlePrevious" :disabled="currentIndex <= 0">
-              <mars-icon icon="left" />
-            </mars-button>
-            <mars-button size="small" @click="togglePlay" :disabled="effectiveItems.length === 0" :type="isPlaying ? 'primary' : 'default'">
-              <mars-icon :icon="isPlaying ? 'pause' : 'play'" />
-            </mars-button>
-            <mars-button size="small" @click="handleNext" :disabled="currentIndex >= effectiveItems.length - 1">
-              <mars-icon icon="right" />
-            </mars-button>
+        <section class="panel-card playback-card" aria-label="播放">
+          <div class="transport">
+            <div class="play-controls">
+              <mars-button size="small" title="上一帧" aria-label="上一帧" @click="handlePrevious" :disabled="currentIndex <= 0">
+                <mars-icon icon="left" />
+              </mars-button>
+              <mars-button size="small" :title="isPlaying ? '暂停' : '播放'" :aria-label="isPlaying ? '暂停' : '播放'" @click="togglePlay" :disabled="effectiveItems.length === 0" :type="isPlaying ? 'primary' : 'default'">
+                <mars-icon :icon="isPlaying ? 'pause' : 'play'" />
+              </mars-button>
+              <mars-button size="small" title="下一帧" aria-label="下一帧" @click="handleNext" :disabled="currentIndex >= effectiveItems.length - 1">
+                <mars-icon icon="right" />
+              </mars-button>
+            </div>
+
+            <mars-slider
+              v-model:value="progressValue"
+              :min="0"
+              :max="Math.max(1, effectiveItems.length - 1)"
+              :step="1"
+              class="progress-slider"
+              @change="handleProgressChange"
+            />
+
+            <span class="progress-text">{{ currentIndex + 1 }} / {{ effectiveItems.length }}</span>
           </div>
+        </section>
 
-          <mars-slider
-            v-model:value="progressValue"
-            :min="0"
-            :max="Math.max(1, effectiveItems.length - 1)"
-            :step="1"
-            class="progress-slider"
-            @change="handleProgressChange"
-          />
-
-          <span class="progress-text">{{ currentIndex + 1 }} / {{ effectiveItems.length }}</span>
-        </div>
-
-        <div v-if="currentItem" class="current-item">
-          <div class="meta">
+        <article v-if="currentItem" class="panel-card now-card">
+          <div class="now-copy">
+            <div class="now-kicker">当前帧</div>
             <div class="meta-title">
               <span class="id">{{ currentItem.id }}</span>
               <a-tag v-if="isKeyframe(currentItem.id)" :color="getKeyframeTagColor(currentItem.id)">关键帧</a-tag>
@@ -147,37 +159,40 @@
             </div>
           </div>
           <div class="meta-actions">
-            <mars-button size="small" @click="handleKeyframeClick" :disabled="!currentItem">
-              <mars-icon icon="star" />
-              {{ isKeyframe(currentItem.id) ? "编辑" : "标记" }}
-            </mars-button>
-            <mars-button v-if="isKeyframe(currentItem.id)" size="small" danger @click="removeKeyframe(currentItem.id)">取消</mars-button>
-            <mars-button size="small" @click="setRangeA" :disabled="!currentItem">设A</mars-button>
-            <mars-button size="small" @click="setRangeB" :disabled="!currentItem">设B</mars-button>
-            <mars-button size="small" @click="clearRange" :disabled="rangeA == null && rangeB == null">清AB</mars-button>
+            <div class="action-group">
+              <mars-button size="small" @click="handleKeyframeClick" :disabled="!currentItem">
+                <mars-icon icon="star" />
+                {{ isKeyframe(currentItem.id) ? "编辑关键帧" : "标为关键帧" }}
+              </mars-button>
+              <mars-button v-if="isKeyframe(currentItem.id)" size="small" danger @click="removeKeyframe(currentItem.id)">取消标记</mars-button>
+            </div>
+            <div class="action-group">
+              <mars-button size="small" @click="setRangeA" :disabled="!currentItem">起点 A</mars-button>
+              <mars-button size="small" @click="setRangeB" :disabled="!currentItem">终点 B</mars-button>
+              <mars-button size="small" @click="clearRange" :disabled="rangeA == null && rangeB == null">清除范围</mars-button>
+            </div>
           </div>
-        </div>
+          <div v-if="rangeLabel" class="range-hint">{{ rangeLabel }}</div>
+        </article>
 
-        <div class="row bottom">
-          <div class="speed-control">
-            <span class="label">速度</span>
+        <section class="panel-card settings-card" aria-label="播放参数">
+          <label class="field field--speed">
+            <span class="field-label">播放间隔</span>
             <a-select v-model:value="playSpeed" size="small" class="speed-select" @change="handleSpeedChange">
-              <a-select-option :value="500">0.5s</a-select-option>
-              <a-select-option :value="1000">1s</a-select-option>
-              <a-select-option :value="1500">1.5s</a-select-option>
-              <a-select-option :value="2000">2s</a-select-option>
-              <a-select-option :value="3000">3s</a-select-option>
+              <a-select-option :value="500">0.5 秒</a-select-option>
+              <a-select-option :value="1000">1 秒</a-select-option>
+              <a-select-option :value="1500">1.5 秒</a-select-option>
+              <a-select-option :value="2000">2 秒</a-select-option>
+              <a-select-option :value="3000">3 秒</a-select-option>
             </a-select>
-          </div>
+          </label>
 
-          <div class="opacity-control">
-            <span class="label">透明度</span>
+          <label class="field field--opacity">
+            <span class="field-label">透明度</span>
             <mars-slider v-model:value="opacityValue" :min="0" :max="100" :step="1" class="opacity-slider" @change="handleOpacityChange" />
             <span class="opacity-text">{{ opacityValue }}%</span>
-          </div>
-        </div>
-
-        <div v-if="rangeLabel" class="range-hint">{{ rangeLabel }}</div>
+          </label>
+        </section>
       </div>
     </div>
 
@@ -291,7 +306,7 @@ const isBottomDocked = ref(false)
 
 /** 浮动弹窗初始宽度；最小宽度需完整展示标题栏与工具按钮 */
 const FLOATING_PANEL_WIDTH = 680
-const FLOATING_PANEL_INITIAL_HEIGHT = 520
+const FLOATING_PANEL_INITIAL_HEIGHT = 600
 const FLOATING_PANEL_MIN_WIDTH = 680
 const FLOATING_PANEL_MIN_HEIGHT = 280
 
@@ -1551,298 +1566,317 @@ defineExpose({
 .content {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  /* 左右 12px 与标题栏对齐；取消 content 默认 padding 后由此统一控制 */
+  gap: 10px;
   padding: var(--popup-body-padding, 14px) 12px;
   flex: 1;
   min-height: 0;
   height: 100%;
   box-sizing: border-box;
+  overflow: auto;
+}
+
+.panel-card {
+  padding: 12px;
+  border: 1px solid var(--overlay-border, rgba(255, 255, 255, 0.08));
+  border-radius: var(--popup-item-radius, 8px);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-label {
+  color: var(--text-secondary, rgba(255, 255, 255, 0.62));
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.source-row,
+.time-range,
+.settings-card,
+.transport {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.field--collection {
+  flex: 1 1 220px;
+}
+
+.field--granularity,
+.field--speed {
+  flex: 0 0 112px;
+}
+
+.field--opacity {
+  flex: 1 1 220px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.field--opacity .field-label {
+  flex: 0 0 auto;
+}
+
+.collection-select,
+.granularity-select,
+.speed-select,
+.field :deep(.mars-date-picker),
+.field :deep(.ant-select) {
+  width: 100%;
+}
+
+.collection-select :deep(.ant-select-selection-placeholder) {
+  color: var(--mars-control-placeholder, rgba(255, 255, 255, 0.45));
+  font-size: 14px;
+}
+
+.keyframe-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 2px 0 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.72));
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover,
+  &.is-active {
+    color: var(--mars-text-color, #ffffff);
+  }
+}
+
+.keyframe-toggle__thumb {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: background var(--transition-fast, 150ms ease);
+
+  &::after {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    content: "";
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
+    transition: transform var(--transition-fast, 150ms ease);
+  }
+}
+
+.keyframe-toggle.is-active .keyframe-toggle__thumb {
+  background: var(--color-primary, #2d8cf0);
+
+  &::after {
+    transform: translateX(14px);
+  }
+}
+
+.time-range {
+  margin-top: 12px;
+  align-items: flex-end;
+}
+
+.time-range .field {
+  flex: 1 1 0;
+}
+
+.time-range :deep(.mars-date-picker) {
+  height: 32px;
+  border-radius: var(--popup-item-radius, 8px);
+}
+
+.range-sep {
+  flex: 0 0 auto;
+  padding-bottom: 6px;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.45));
+  font-size: 12px;
+}
+
+.loading-state,
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 96px;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.62));
+}
+
+.player {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.play-controls {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+
+  :deep(.mars-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+  }
+}
+
+.progress-slider {
+  flex: 1 1 auto;
+  min-width: 120px;
+}
+
+.progress-text {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--mars-text-color, #fff);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.now-card {
+  display: grid;
+  gap: 10px;
+  border-left: 3px solid var(--color-primary, #2d8cf0);
+}
+
+.now-kicker {
+  color: var(--color-primary, #2d8cf0);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.meta-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.id {
   overflow: hidden;
+  color: var(--mars-text-color, #fff);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 4px;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.62));
+  font-size: 12px;
+}
+
+.meta-actions,
+.action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.meta-actions {
+  justify-content: space-between;
+}
+
+.action-group :deep(.mars-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.opacity-slider {
+  flex: 1 1 auto;
+  min-width: 80px;
+}
+
+.opacity-text {
+  flex: 0 0 42px;
+  color: var(--mars-text-color, #fff);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.range-hint {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(45, 140, 240, 0.12);
+  color: var(--mars-text-color, #fff);
+  font-size: 12px;
 }
 
 .content--dock {
   gap: 8px;
   padding: 8px 12px !important;
 
-  .current-item {
-    padding: 8px;
+  .panel-card {
+    padding: 8px 10px;
   }
 
-  .progress-slider {
-    min-width: 160px;
-  }
-
-  .opacity-control {
-    min-width: 200px;
-  }
-}
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .source-row,
+  .settings-card {
     flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .row-top {
-    justify-content: flex-start;
-    gap: 12px;
-  }
-
-  .collection-select {
-    flex: 1;
-    min-width: 160px;
-
-    :deep(.ant-select-selection-placeholder) {
-      color: var(--mars-control-placeholder, rgba(255, 255, 255, 0.45));
-      font-size: 14px;
-    }
-  }
-
-  .granularity-select {
-    flex: 0 0 auto;
-    min-width: 100px;
-  }
-
-  .hint {
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-  }
-
-  .keyframe-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-    line-height: 18px;
-    cursor: pointer;
-    transition:
-      color var(--transition-fast, 150ms ease);
-
-    &:hover {
-      color: var(--mars-text-color, #ffffff);
-    }
-
-    &.is-active {
-      color: var(--mars-text-color, #ffffff);
-    }
-  }
-
-  .keyframe-toggle__thumb {
-    position: relative;
-    width: 34px;
-    height: 20px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-    transition: background var(--transition-fast, 150ms ease);
-
-    &::after {
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 14px;
-      height: 14px;
-      content: "";
-      border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
-      transition: transform var(--transition-fast, 150ms ease);
-    }
-  }
-
-  .keyframe-toggle.is-active .keyframe-toggle__thumb {
-    background: var(--color-primary, #2d8cf0);
-
-    &::after {
-      transform: translateX(14px);
-    }
-  }
-
-  .keyframe-toggle__label {
-    white-space: nowrap;
   }
 
   .time-range {
-    justify-content: space-between;
-    gap: 12px;
+    margin-top: 8px;
   }
 
-  .range-item {
-    display: inline-flex;
+  .now-card {
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-
-    :deep(.mars-date-picker) {
-      width: 150px;
-      height: 32px;
-      border-radius: 10px;
-    }
-  }
-
-  .label {
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-    min-width: 34px;
-  }
-
-  .loading-state,
-  .empty-state {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 24px 0;
-    color: var(--mars-control-placeholder);
-  }
-
-  .player {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  .progress {
-    align-items: center;
-  }
-
-  .play-controls {
-    display: flex;
-    gap: 8px;
-
-    :deep(.mars-button) {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 32px;
-    }
-  }
-
-  .progress-slider {
-    flex: 1;
-    min-width: 220px;
-  }
-
-  .progress-text {
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-    min-width: 46px;
-    text-align: right;
-  }
-
-  .current-item {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px;
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 4px;
-  }
-
-  .meta {
-    min-width: 0;
-    display: grid;
-    gap: 6px;
-  }
-
-  .meta-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .id {
-    font-weight: 650;
-    color: var(--mars-text-color);
-  }
-
-  .meta-sub {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
-  }
-
-  .meta-actions {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-
-    :deep(.mars-button) {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-    }
-  }
-
-  .bottom {
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .speed-control {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .speed-select {
-    width: 110px;
-  }
-
-  .opacity-control {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1;
-    min-width: 260px;
-  }
-
-  .opacity-slider {
-    flex: 1;
-  }
-
-  .opacity-text {
-    min-width: 46px;
-    text-align: right;
-    color: var(--mars-control-placeholder);
-    font-size: 12px;
   }
 
   .range-hint {
-    color: var(--mars-control-placeholder);
+    grid-column: 1 / -1;
+  }
+
+  .keyframe-toggle {
+    margin-left: 0;
+  }
+}
+
+.panel-footer {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 4px 0;
+
+  .status-text {
+    min-height: 18px;
+    color: var(--text-secondary, #aaa);
     font-size: 12px;
   }
-
-  .panel-footer {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    padding: 4px 0;
-
-    .status-text {
-      min-height: 18px;
-      color: var(--text-secondary, #aaa);
-      font-size: 12px;
-    }
-  }
+}
 
 .timeline-drawer-popover {
   position: fixed;
