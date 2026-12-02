@@ -98,13 +98,11 @@
 
         <div class="time-range">
           <label class="field">
-            <span class="field-label">开始</span>
-            <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
+            <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" size="small" :allowClear="false" aria-label="开始时间" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
           </label>
           <span class="range-sep" aria-hidden="true">至</span>
           <label class="field">
-            <span class="field-label">结束</span>
-            <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" size="small" :allowClear="false" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
+            <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" size="small" :allowClear="false" aria-label="结束时间" popupClassName="mars-datepicker-dropdown timeline-player-datepicker-dropdown" @change="handleTimeRangeChange" />
           </label>
         </div>
       </section>
@@ -196,7 +194,7 @@
       </div>
     </div>
 
-    <template #footer>
+    <template v-if="!isBottomDocked || timelineStatusText" #footer>
       <div class="panel-footer" role="status" aria-live="polite">
         <span class="status-text">{{ timelineStatusText }}</span>
       </div>
@@ -1605,16 +1603,38 @@ defineExpose({
 .settings-card,
 .transport {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 12px;
   min-width: 0;
 }
 
-.field--collection {
-  flex: 1 1 220px;
+.field--collection,
+.field--granularity {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 
-.field--granularity,
+.field--collection .field-label,
+.field--granularity .field-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.field--collection {
+  flex: 1 1 280px;
+}
+
+.field--collection :deep(.ant-select),
+.field--granularity :deep(.ant-select) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.field--granularity {
+  flex: 0 1 168px;
+}
+
 .field--speed {
   flex: 0 0 112px;
 }
@@ -1696,7 +1716,7 @@ defineExpose({
 
 .time-range {
   margin-top: 12px;
-  align-items: flex-end;
+  align-items: center;
 }
 
 .time-range .field {
@@ -1710,7 +1730,6 @@ defineExpose({
 
 .range-sep {
   flex: 0 0 auto;
-  padding-bottom: 6px;
   color: var(--text-secondary, rgba(255, 255, 255, 0.45));
   font-size: 12px;
 }
@@ -1840,20 +1859,49 @@ defineExpose({
 }
 
 .content--dock {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px !important;
 
-  .panel-card {
-    padding: 8px 10px;
+  .source-card,
+  .player {
+    display: contents;
   }
 
   .source-row,
-  .settings-card {
-    flex-wrap: wrap;
+  .now-card,
+  .settings-card,
+  .loading-state,
+  .empty-state {
+    flex: 1 1 100%;
+  }
+
+  .source-row .field-label {
+    display: none;
+  }
+
+  .source-row,
+  .settings-card,
+  .playback-card,
+  .now-card {
+    padding: 8px 10px;
+    border: 1px solid var(--overlay-border, rgba(255, 255, 255, 0.08));
+    border-radius: var(--popup-item-radius, 8px);
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .time-range {
-    margin-top: 8px;
+    flex: 0 0 calc((50% - 4px) * 2 / 3);
+    max-width: calc((50% - 4px) * 2 / 3);
+    margin-top: 0;
+  }
+
+  .playback-card {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
   }
 
   .now-card {
