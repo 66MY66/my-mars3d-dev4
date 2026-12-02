@@ -209,6 +209,7 @@ vi.mock("./map", () => ({
   getCameraView,
   setCameraView,
   loadDynamicProductLayers: vi.fn(() => Promise.resolve(false)),
+  layerTreeTitle: (_id: unknown, fallback: string) => fallback,
   setLayerName: vi.fn(() => true),
   setLayerPid: vi.fn(() => true),
   flytoModelNode: vi.fn()

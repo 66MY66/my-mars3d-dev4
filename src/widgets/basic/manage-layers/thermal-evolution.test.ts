@@ -1,10 +1,13 @@
+import { defineComponent } from "vue"
 import { flushPromises, mount } from "@vue/test-utils"
+import dayjs from "dayjs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import ThermalEvolution from "./thermal-evolution.vue"
 
 const mapWork = vi.hoisted(() => ({
   loadRealThermalData: vi.fn(),
   getThermalDates: vi.fn(),
+  getThermalAvailableDates: vi.fn(),
   updateThermalLayer: vi.fn(),
   flyToThermalExtent: vi.fn(),
   onMounted: vi.fn(),
@@ -14,8 +17,14 @@ const mapWork = vi.hoisted(() => ({
 vi.mock("./thermal-map", () => mapWork)
 vi.mock("@mars/common/uses/use-lifecycle", () => ({ default: vi.fn() }))
 
+const DatePickerStub = defineComponent({
+  name: "mars-date-picker",
+  props: ["value", "disabledDate", "popupClassName"],
+  template: "<input class='date-stub' />"
+})
+
 const stubs = {
-  "mars-date-picker": { props: ["value"], template: "<input />" },
+  "mars-date-picker": DatePickerStub,
   "mars-icon": { emits: ["click"], template: "<button class='mars-icon-stub' @click=\"$emit('click')\" />" },
   "mars-slider": { props: ["value", "min", "max", "step"], template: "<input type='range' />" }
 }
@@ -29,6 +38,7 @@ describe("thermal evolution panel", () => {
     vi.clearAllMocks()
     vi.useFakeTimers()
     mapWork.getThermalDates.mockReturnValue(["2026-06-17", "2026-06-18"])
+    mapWork.getThermalAvailableDates.mockReturnValue(["2026-06-17", "2026-06-18", "2026-07-18"])
   })
 
   afterEach(() => {
@@ -47,6 +57,19 @@ describe("thermal evolution panel", () => {
 
     expect(wrapper.text()).not.toContain("正在加载热异常时序")
     expect(wrapper.text()).toContain("2026-06-17")
+  })
+
+  it("grays dates that are outside the loaded timeline", async () => {
+    mapWork.loadRealThermalData.mockResolvedValue({ totalFrames: 2 })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const pickers = wrapper.findAllComponents(DatePickerStub)
+    expect(pickers).toHaveLength(2)
+    const disable = pickers[0].props("disabledDate") as (value: dayjs.Dayjs) => boolean
+    expect(pickers[0].props("popupClassName")).toContain("thermal-evolution-datepicker")
+    expect(disable(dayjs("2026-06-17"))).toBe(false)
+    expect(disable(dayjs("2026-06-19"))).toBe(true)
   })
 
   it("shows a user-visible error when the timeline request fails", async () => {

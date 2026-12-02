@@ -14,6 +14,44 @@ const dynamicProductReady = {
   damage: false
 }
 
+/** 只给图层树显示用，不写进图层的渲染参数。 */
+const treeTitles = new Map<string, string>()
+
+export function layerTreeTitle(id: unknown, fallback: string): string {
+  return treeTitles.get(String(id ?? "")) || fallback
+}
+
+function rememberTreeTitle(id: unknown, title: string) {
+  const key = String(id ?? "")
+  if (key && title) {
+    treeTitles.set(key, title)
+  }
+}
+
+function olrStamp(frame: any): string {
+  const fields = [frame?.datetime, frame?.observedAt, frame?.timestamp, frame?.time, frame?.date, frame?.label]
+  let dateOnly = ""
+  for (const field of fields) {
+    const text = String(field || "").trim()
+    const match = text.match(/(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2})(?::\d{2})?)?/)
+    if (!match) {
+      continue
+    }
+    if (match[2]) {
+      return `${match[1]} ${match[2]}`
+    }
+    if (!dateOnly) {
+      dateOnly = match[1]
+    }
+  }
+  const date = String(frame?.date || "").trim()
+  const clock = String(frame?.time || "").trim().match(/^(\d{2}:\d{2})/)
+  if (date && clock) {
+    return `${date} ${clock[1]}`
+  }
+  return dateOnly
+}
+
 // 初始化地图业务，生命周期钩子函数（必须）,框架在地图初始化完成后自动调用该函数
 export function onMounted(mapInstance: mars3d.Map) {
   map = mapInstance // 记录首次创建的map
@@ -26,6 +64,7 @@ export function onUnmounted() {
   dynamicProductReady.thermal = false
   dynamicProductReady.olr = false
   dynamicProductReady.damage = false
+  treeTitles.clear()
 }
 
 
@@ -390,7 +429,7 @@ async function fetchProductJson(url: string) {
   }
 }
 
-function addXyzFrames(groupId: number, groupName: string, payload: any, idOf: (frame: any) => string, nameOf: (frame: any) => string, minimumLevel: number, maximumLevel: number) {
+function addXyzFrames(groupId: number, groupName: string, payload: any, idOf: (frame: any) => string, nameOf: (frame: any) => string, minimumLevel: number, maximumLevel: number, onFrame?: (frame: any, id: string) => void) {
   if (!map || !payload || !Array.isArray(payload.frames) || payload.frames.length === 0) {
     return false
   }
@@ -401,6 +440,7 @@ function addXyzFrames(groupId: number, groupName: string, payload: any, idOf: (f
     if (!lid || getLayerById(lid)) {
       continue
     }
+    onFrame?.(frame, lid)
     const rect = toRect(frame.bbox || payload.bbox)
     const layer = new mars3d.layer.XyzLayer({
       id: lid,
@@ -468,7 +508,14 @@ export async function loadDynamicProductLayers(): Promise<boolean> {
         (frame) => `olr_frame_${String(frame.itemId || frame.label)}`,
         (frame) => `${String(frame.label || frame.date)} OLR长波辐射`,
         3,
-        12
+        12,
+        (frame, id) => {
+          rememberTreeTitle(7066, "射出长波辐射OLR")
+          const stamp = olrStamp(frame)
+          if (stamp) {
+            rememberTreeTitle(id, `长波辐射｜${stamp}`)
+          }
+        }
       )
       dynamicProductReady.olr = true
       addedAny = addedAny || added

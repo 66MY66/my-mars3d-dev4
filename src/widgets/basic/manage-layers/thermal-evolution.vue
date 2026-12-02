@@ -7,11 +7,11 @@
     <div class="panel-content">
       <div class="control-item">
         <span class="label">开始日期:</span>
-        <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" :allowClear="false" />
+        <mars-date-picker v-model:value="startTime" format="YYYY-MM-DD" :allowClear="false" :disabled-date="disableUnavailableDate" popupClassName="mars-datepicker-dropdown thermal-evolution-datepicker" />
       </div>
       <div class="control-item">
         <span class="label">结束日期:</span>
-        <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" :allowClear="false" />
+        <mars-date-picker v-model:value="endTime" format="YYYY-MM-DD" :allowClear="false" :disabled-date="disableUnavailableDate" popupClassName="mars-datepicker-dropdown thermal-evolution-datepicker" />
       </div>
       <div class="control-item">
         <span class="label">演化进度:</span>
@@ -61,8 +61,16 @@ let timer: any = null
 let loadGeneration = 0
 
 const PLAY_INTERVAL_MS = 1200
+const availableDates = ref<string[]>([])
 
 const maxFrameIndex = computed(() => Math.max(0, dates.value.length - 1))
+
+function disableUnavailableDate(current: dayjs.Dayjs) {
+  if (!current || !availableDates.value.length) {
+    return false
+  }
+  return !availableDates.value.includes(dayjs(current).format("YYYY-MM-DD"))
+}
 
 watch(
   [startTime, endTime],
@@ -80,6 +88,7 @@ watch(
         return
       }
       dates.value = mapWork.getThermalDates()
+      availableDates.value = mapWork.getThermalAvailableDates()
       progress.value = 0
       statusMsg.value = dates.value.length ? "" : "当前日期范围无热异常数据"
     } catch (err: any) {
@@ -87,6 +96,7 @@ watch(
         return
       }
       dates.value = []
+      availableDates.value = []
       statusMsg.value = err?.message || "加载热异常时序失败"
       console.error("Failed to load real thermal evolution data", err)
     }
@@ -235,5 +245,74 @@ onUnmounted(() => {
 .status-msg {
   font-size: 12px;
   color: #ffd666;
+}
+</style>
+
+<style lang="less">
+.mars-datepicker-dropdown.thermal-evolution-datepicker {
+  .ant-picker-panel-container {
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(29, 33, 41, 0.12);
+  }
+
+  .ant-picker-header {
+    border-bottom: none;
+    color: #1d2129;
+  }
+
+  .ant-picker-header button {
+    color: #4e5969;
+  }
+
+  .ant-picker-header-view {
+    font-weight: 600;
+    color: #1d2129;
+  }
+
+  .ant-picker-content th {
+    color: #86909c !important;
+    font-weight: 500;
+  }
+
+  .ant-picker-cell {
+    color: #c9cdd4;
+  }
+
+  .ant-picker-cell-in-view {
+    color: #1d2129;
+  }
+
+  .ant-picker-cell-disabled,
+  .ant-picker-cell-disabled::before {
+    background: transparent !important;
+  }
+
+  .ant-picker-cell-disabled .ant-picker-cell-inner {
+    color: #c9cdd4 !important;
+    background: transparent !important;
+  }
+
+  .ant-picker-cell-in-view.ant-picker-cell-selected .ant-picker-cell-inner,
+  .ant-picker-cell-in-view.ant-picker-cell-range-start .ant-picker-cell-inner,
+  .ant-picker-cell-in-view.ant-picker-cell-range-end .ant-picker-cell-inner {
+    background: #165dff !important;
+    color: #fff !important;
+    border-radius: 50% !important;
+  }
+
+  .ant-picker-cell-in-view.ant-picker-cell-today .ant-picker-cell-inner::before {
+    border-color: #165dff;
+    border-radius: 50%;
+  }
+
+  .ant-picker-footer {
+    border-top: 1px solid #f2f3f5;
+    text-align: center;
+  }
+
+  .ant-picker-today-btn {
+    color: #165dff;
+  }
 }
 </style>

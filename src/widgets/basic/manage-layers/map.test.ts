@@ -16,7 +16,7 @@ vi.mock("mars3d", () => {
   }
 })
 
-const { onMounted, onUnmounted, removeLayerById, snapshotLayerZIndex, restoreLayerZIndex, exchangeLayer, syncLayerZIndexByIds, loadDynamicProductLayers } = await import("./map")
+const { onMounted, onUnmounted, removeLayerById, snapshotLayerZIndex, restoreLayerZIndex, exchangeLayer, syncLayerZIndexByIds, loadDynamicProductLayers, layerTreeTitle } = await import("./map")
 
 describe("manage-layers map", () => {
   it("removeLayerById destroys layer", () => {
@@ -121,7 +121,13 @@ describe("manage-layers map", () => {
     try {
       expect(await loadDynamicProductLayers()).toBe(true)
       expect(layers.some((layer) => layer.id === "olr_frame_p1")).toBe(true)
-      expect(layers.find((layer) => layer.id === "olr_frame_p1")?.rectangle).toEqual({ xmin: 1, ymin: 2, xmax: 3, ymax: 4 })
+      const olrFrame = layers.find((layer) => layer.id === "olr_frame_p1")
+      expect(olrFrame?.rectangle).toEqual({ xmin: 1, ymin: 2, xmax: 3, ymax: 4 })
+      expect(olrFrame?.name).toBe("第1期 OLR长波辐射")
+      expect(olrFrame?.url).toBe("/tiles/{z}/{x}/{y}.png")
+      expect(olrFrame?.show).toBe(false)
+      expect(layerTreeTitle(7066, "")).toBe("射出长波辐射OLR")
+      expect(layerTreeTitle("olr_frame_p1", "第1期 OLR长波辐射")).toBe("第1期 OLR长波辐射")
       expect(layers.some((layer) => String(layer.id).startsWith("tc_"))).toBe(false)
 
       fetchMock.mockImplementation(async (url: string) => {

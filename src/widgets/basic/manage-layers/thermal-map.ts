@@ -76,6 +76,11 @@ export function getThermalDates(): string[] {
   return frames.map((f) => f.date)
 }
 
+/** 时间轴里实际有帧的日期。只用于日期框禁用，不改变已加载的帧。 */
+export function getThermalAvailableDates(): string[] {
+  return (timelineCache?.frames ?? []).map((frame) => frame.date).filter(Boolean)
+}
+
 async function getTimeline(): Promise<ThermalTimeline> {
   if (timelineCache) {
     return timelineCache

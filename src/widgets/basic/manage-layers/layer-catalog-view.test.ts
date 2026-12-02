@@ -118,6 +118,13 @@ describe("buildLayerCatalogTree", () => {
       id: 91,
       name: "卫星地面站基础影像产品",
       children: []
+    }, {
+      id: 7066,
+      name: "射出长波辐射OLR（最新5条）",
+      children: [
+        { id: "olr-1", name: "2026-07-01 08:30 OLR长波辐射" },
+        { id: "olr-2", name: "2026-07-02 OLR长波辐射" }
+      ]
     }])
 
     expect(titles(tree)).toEqual(["系统图层"])
@@ -129,11 +136,23 @@ describe("buildLayerCatalogTree", () => {
       "基础地理信息",
       "地震灾害损失评估产品"
     ])
-    expect(titles(findByTitle(system.children, "热红外遥感数据").children)).toEqual(["气象数据", "地温数据"])
-    expect(titles(findByTitle(system.children, "卫星遥感异常监测产品").children)).toEqual(["中短期宏观异常分析时空演化趋势"])
+    expect(titles(findByTitle(system.children, "热红外遥感数据").children)).toEqual(["气象数据", "地温数据", "射出长波辐射OLR"])
+    expect(findByTitle(system.children, "气象数据").virtualCatalog).toBe(true)
+    expect(titles(findByTitle(system.children, "气象数据").children)).toEqual(["气象数据"])
+    expect(findByTitle(system.children, "地温数据").virtualCatalog).toBe(true)
+    expect(titles(findByTitle(system.children, "地温数据").children)).toEqual(["地温数据"])
+    expect(titles(findByTitle(system.children, "射出长波辐射OLR").children)).toEqual([
+      "长波辐射｜2026-07-01 08:30",
+      "长波辐射｜2026-07-02"
+    ])
+    expect(titles(findByTitle(system.children, "卫星遥感异常监测产品").children)).toEqual([
+      "异常监测结果",
+      "中短期宏观异常分析时空演化趋势"
+    ])
+    expect(titles(findByTitle(system.children, "异常监测结果").children)).toEqual(["异常差值时序"])
+    expect(titles(findByTitle(system.children, "异常差值时序").children)).toEqual(["熊本热异常差值时序｜2026-07-27"])
     expect(titles(findByTitle(system.children, "中短期宏观异常分析时空演化趋势").children)).toEqual([
-      "热异常时空演化分析",
-      "2026-07-27 熊本热异常差值时序"
+      "热异常时空演化分析"
     ])
     expect(titles(findByTitle(system.children, "基础地理信息").children)).toEqual([
       "人口分布",
@@ -145,8 +164,10 @@ describe("buildLayerCatalogTree", () => {
       "其他基础地理信息"
     ])
     expect(titles(findByTitle(system.children, "人口分布").children)).toEqual(["人口分布｜2020年"])
-    expect(findByTitle(system.children, "道路中心线").id).toBe(1023)
-    expect(findByTitle(system.children, "道路中心线").virtualCatalog).toBeUndefined()
+    const roadFolder = findByTitle(system.children, "道路中心线")
+    expect(roadFolder.virtualCatalog).toBe(true)
+    expect(roadFolder.children[0].id).toBe(1023)
+    expect(roadFolder.children[0].virtualCatalog).toBeUndefined()
     expect(titles(findByTitle(system.children, "经济分布").children)).toEqual(["经济分布｜2020年"])
     expect(titles(findByTitle(system.children, "其他基础地理信息").children)).toEqual([
       "H48图幅（102°–108°E、28°–32°N）",

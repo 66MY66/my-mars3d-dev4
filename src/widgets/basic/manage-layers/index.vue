@@ -1790,7 +1790,8 @@ function initTree() {
       const layerKey = String(layer?.id ?? item.id)
       item.layerId = layerKey
       item.key = layerKey // 树控件 api 需要的唯一标识，必须和地图图层 id 相同
-      item.title = getLayerDisplayName(item.name || `未命名(${layer.type})`, item.id) // 树控件api需要的显示文本字段
+      const displayName = getLayerDisplayName(item.name || `未命名(${layer.type})`, item.id)
+      item.title = mapWork.layerTreeTitle(layerKey, displayName)
 
       item.hasZIndex = layer.hasZIndex // 当前vue绑定使用的属性
       item.hasOpacity = layer.hasOpacity
@@ -1828,10 +1829,10 @@ function initTree() {
   // 目录生成后再套用同级顺序，才能对上列表里看到的父级。
   const orderedTree = wrapTreeByOutcome(result.tree)
   const catalogTree = buildLayerCatalogTree(orderedTree)
-  applySiblingOrderStateToTree(catalogTree)
   if (!baselineSiblingOrder) {
     baselineSiblingOrder = snapshotVisibleSiblingOrder(catalogTree)
   }
+  applySiblingOrderStateToTree(catalogTree)
   syncTreeLayerOrder(catalogTree)
   fullTree.value = catalogTree
   treeData.value = catalogTree

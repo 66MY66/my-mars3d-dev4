@@ -99,6 +99,68 @@ function isEvolutionNode(node: CatalogLayerNode): boolean {
   return id === "7060" || /热异常时空演化|宏观异常时空演化|中短期宏观异常/.test(text(node))
 }
 
+function isKumamotoDiff(node: CatalogLayerNode): boolean {
+  return /熊本热异常差值/.test(text(node))
+}
+
+function renameKumamoto(node: CatalogLayerNode): CatalogLayerNode {
+  const title = "熊本热异常差值时序｜2026-07-27"
+  return cloneNode(node, { title, name: title })
+}
+
+function withoutKumamoto(node: CatalogLayerNode): { node: CatalogLayerNode, extracted: CatalogLayerNode[] } {
+  const extracted: CatalogLayerNode[] = []
+  const children = (node.children || []).flatMap((child) => {
+    if (!isKumamotoDiff(child)) {
+      return [child]
+    }
+    extracted.push(renameKumamoto(child))
+    return []
+  })
+  return { node: cloneNode(node, { children }), extracted }
+}
+
+function olrStampFromText(value: string): string {
+  const match = value.match(/(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2})(?::\d{2})?)?/)
+  if (!match) {
+    return ""
+  }
+  return match[2] ? `${match[1]} ${match[2]}` : match[1]
+}
+
+function isOlrGroup(node: CatalogLayerNode): boolean {
+  const name = text(node)
+  return String(node?.id ?? "") === "7066" || ((/射出长波/i.test(name) || /\bOLR\b/i.test(name)) && (node.children || []).length > 0 && !/长波辐射｜/.test(name))
+}
+
+function presentOlrChild(node: CatalogLayerNode): CatalogLayerNode {
+  const stamp = olrStampFromText(text(node))
+  if (!stamp) {
+    return cloneNode(node)
+  }
+  const title = `长波辐射｜${stamp}`
+  return cloneNode(node, { title, name: title })
+}
+
+function presentThermalNode(node: CatalogLayerNode): CatalogLayerNode {
+  let current = node
+  if (isOlrGroup(node)) {
+    current = cloneNode(node, {
+      title: "射出长波辐射OLR",
+      name: "射出长波辐射OLR",
+      children: (node.children || []).map((child) => presentOlrChild(child))
+    })
+  } else if (/OLR长波辐射|射出长波/i.test(text(node))) {
+    current = presentOlrChild(node)
+  }
+  const title = text(current)
+  if (!(current.children || []).length && (title === "气象数据" || title === "地温数据")) {
+    const folderId = title === "气象数据" ? "thermal_weather" : "thermal_lst"
+    return virtualNode(folderId, title, [cloneNode(current)])
+  }
+  return current
+}
+
 function sheetLeafRank(node: CatalogLayerNode): number {
   const index = SHEET_LEAF_ORDER.indexOf(text(node))
   return index === -1 ? SHEET_LEAF_ORDER.length : index
@@ -127,6 +189,8 @@ function thermalRank(node: CatalogLayerNode): number {
   return 9
 }
 
+const FOLDER_EVEN_WHEN_TITLE_MATCHES = new Set(["roads"])
+
 function sectionsOf(prefix: string, defs: ReadonlyArray<readonly [string, string]>, buckets: Map<string, CatalogLayerNode[]>): CatalogLayerNode[] {
   return defs.flatMap(([id, title]) => {
     const children = buckets.get(id) || []
@@ -134,7 +198,8 @@ function sectionsOf(prefix: string, defs: ReadonlyArray<readonly [string, string
       return []
     }
     // A single leaf that already uses the section title stays in place, so the row is not repeated.
-    if (children.length === 1 && text(children[0]) === title) {
+    // 道路中心线仍保留同名文件夹，和气象、地温的目录形式一致。
+    if (children.length === 1 && text(children[0]) === title && !FOLDER_EVEN_WHEN_TITLE_MATCHES.has(id)) {
       return children
     }
     return [virtualNode(`${prefix}_${id}`, title, children)]
@@ -180,6 +245,7 @@ export function buildLayerCatalogTree(nodes: CatalogLayerNode[]): CatalogLayerNo
   const thermal: CatalogLayerNode[] = []
   const evolution: CatalogLayerNode[] = []
   const anomalyResults: CatalogLayerNode[] = []
+  const kumamotoDiff: CatalogLayerNode[] = []
   const sheets: CatalogLayerNode[] = []
   const geoOtherRest: CatalogLayerNode[] = []
 
@@ -249,8 +315,14 @@ export function buildLayerCatalogTree(nodes: CatalogLayerNode[]): CatalogLayerNo
       pushBucket(loss, "secondary", copy)
       return true
     }
+    if (isKumamotoDiff(node)) {
+      kumamotoDiff.push(renameKumamoto(node))
+      return true
+    }
     if (isEvolutionNode(node)) {
-      evolution.push(renameKnownNode(node))
+      const { node: kept, extracted } = withoutKumamoto(renameKnownNode(node))
+      evolution.push(kept)
+      kumamotoDiff.push(...extracted)
       return true
     }
     if (/气象|地温|地表温度|亮温|向外长波|^OLR$/i.test(name)) {
@@ -298,15 +370,20 @@ export function buildLayerCatalogTree(nodes: CatalogLayerNode[]): CatalogLayerNo
   sheets.sort((a, b) => text(a).localeCompare(text(b), "zh"))
   ;[...sheets, ...geoOtherRest].forEach((node) => pushBucket(geo, "geo-other", node))
   thermal.sort((a, b) => thermalRank(a) - thermalRank(b))
+  const thermalNodes = thermal.map((node) => presentThermalNode(node))
 
   const catalogs = new Map<string, CatalogLayerNode[]>()
   const geoNodes = sectionsOf("geo", GEO_SECTIONS, geo)
   const lossNodes = sectionsOf("loss", LOSS_SECTIONS, loss)
   if (geoNodes.length) { catalogs.set("geo", geoNodes) }
   if (lossNodes.length) { catalogs.set("loss", lossNodes) }
-  if (thermal.length) { catalogs.set("thermal", thermal) }
+  if (thermalNodes.length) { catalogs.set("thermal", thermalNodes) }
   const anomalyNodes: CatalogLayerNode[] = []
-  if (anomalyResults.length) { anomalyNodes.push(virtualNode("anomaly_results", "异常监测结果", anomalyResults)) }
+  const anomalyChildren = [...anomalyResults]
+  if (kumamotoDiff.length) {
+    anomalyChildren.push(virtualNode("anomaly_diff", "异常差值时序", kumamotoDiff))
+  }
+  if (anomalyChildren.length) { anomalyNodes.push(virtualNode("anomaly_results", "异常监测结果", anomalyChildren)) }
   anomalyNodes.push(...evolution)
   if (anomalyNodes.length) { catalogs.set("anomaly", anomalyNodes) }
   grouped.forEach((children, id) => catalogs.set(id, children))
