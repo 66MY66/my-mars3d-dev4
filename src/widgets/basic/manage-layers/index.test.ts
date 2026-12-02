@@ -505,7 +505,7 @@ describe("manage-layers/index.vue", () => {
     delete layerFixture.flyTo
   })
 
-  it("locates a hidden layer on double click and returns to the saved camera", async () => {
+  it("locates a hidden layer on every double click without showing it", async () => {
     layerFixture.flyTo = vi.fn()
     layerFixture.show = false
 
@@ -519,11 +519,12 @@ describe("manage-layers/index.vue", () => {
     expect(layerFixture.show).toBe(false)
 
     vm.flyTo(node)
-    expect(setCameraView).toHaveBeenCalledWith({ lng: 100, lat: 30, alt: 1000, heading: 0, pitch: -45 })
-    expect(layerFixture.flyTo).toHaveBeenCalledTimes(1)
+    expect(layerFixture.flyTo).toHaveBeenCalledTimes(2)
+    expect(setCameraView).not.toHaveBeenCalled()
+    expect(layerFixture.show).toBe(false)
 
     vm.flyTo({ id: "missing", key: "missing" })
-    expect(layerFixture.flyTo).toHaveBeenCalledTimes(1)
+    expect(layerFixture.flyTo).toHaveBeenCalledTimes(2)
 
     wrapper.unmount()
     delete layerFixture.flyTo

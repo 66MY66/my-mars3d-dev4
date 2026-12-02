@@ -81,6 +81,18 @@ describe("thermal evolution map", () => {
     expect(events).toEqual(["add", "remove"])
   })
 
+  it("removes the imagery when the panel is hidden without dropping the map", async () => {
+    const { module, map } = await setup()
+    await module.loadRealThermalData("2026-06-17", "2026-06-18")
+    map.removeLayer.mockClear()
+
+    module.hideThermalImagery()
+
+    expect(map.removeLayer).toHaveBeenCalledTimes(1)
+    module.flyToThermalExtent()
+    expect(map.setCameraView).toHaveBeenCalled()
+  })
+
   it("removes the active layer when the selected range has no frames", async () => {
     const { module, map } = await setup()
     await module.loadRealThermalData("2026-06-17", "2026-06-18")

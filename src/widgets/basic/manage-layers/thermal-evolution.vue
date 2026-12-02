@@ -45,9 +45,11 @@ import dayjs from "dayjs"
 import * as mapWork from "./thermal-map"
 import useLifecycle from "@mars/common/uses/use-lifecycle"
 
-defineProps<{
+const props = withDefaults(defineProps<{
   visible?: boolean
-}>()
+}>(), {
+  visible: true
+})
 
 useLifecycle(mapWork)
 
@@ -72,34 +74,56 @@ function disableUnavailableDate(current: dayjs.Dayjs) {
   return !availableDates.value.includes(dayjs(current).format("YYYY-MM-DD"))
 }
 
-watch(
-  [startTime, endTime],
-  async () => {
-    const generation = ++loadGeneration
+watch(() => props.visible, (visible, previous) => {
+  if (visible === false) {
+    loadGeneration += 1
     stopAnimation()
     isPlaying.value = false
-    statusMsg.value = "正在加载热异常时序..."
-    try {
-      await mapWork.loadRealThermalData(
-        dayjs(startTime.value).format("YYYY-MM-DD"),
-        dayjs(endTime.value).format("YYYY-MM-DD")
-      )
-      if (generation !== loadGeneration) {
-        return
-      }
-      dates.value = mapWork.getThermalDates()
-      availableDates.value = mapWork.getThermalAvailableDates()
-      progress.value = 0
-      statusMsg.value = dates.value.length ? "" : "当前日期范围无热异常数据"
-    } catch (err: any) {
-      if (generation !== loadGeneration) {
-        return
-      }
-      dates.value = []
-      availableDates.value = []
-      statusMsg.value = err?.message || "加载热异常时序失败"
-      console.error("Failed to load real thermal evolution data", err)
+    mapWork.hideThermalImagery()
+    return
+  }
+  if (previous === false) {
+    reloadThermalFrames()
+  }
+})
+
+async function reloadThermalFrames() {
+  const generation = ++loadGeneration
+  stopAnimation()
+  isPlaying.value = false
+  statusMsg.value = "正在加载热异常时序..."
+  try {
+    await mapWork.loadRealThermalData(
+      dayjs(startTime.value).format("YYYY-MM-DD"),
+      dayjs(endTime.value).format("YYYY-MM-DD")
+    )
+    if (generation !== loadGeneration) {
+      mapWork.hideThermalImagery()
+      return
     }
+    dates.value = mapWork.getThermalDates()
+    availableDates.value = mapWork.getThermalAvailableDates()
+    progress.value = 0
+    statusMsg.value = dates.value.length ? "" : "当前日期范围无热异常数据"
+  } catch (err: any) {
+    if (generation !== loadGeneration) {
+      mapWork.hideThermalImagery()
+      return
+    }
+    dates.value = []
+    availableDates.value = []
+    statusMsg.value = err?.message || "加载热异常时序失败"
+    console.error("Failed to load real thermal evolution data", err)
+  }
+}
+
+watch(
+  [startTime, endTime],
+  () => {
+    if (props.visible === false) {
+      return
+    }
+    reloadThermalFrames()
   },
   { immediate: true }
 )

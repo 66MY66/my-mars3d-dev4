@@ -103,24 +103,24 @@ export function normalizeCheckedKeyInput(keys: unknown): string[] {
   return []
 }
 
-/** 分组勾选作用到它下面的全部叶子；叶子只作用到自己。 */
+/** 分组勾选作用到它下面的全部叶子；叶子只作用到自己。虚拟文件夹本身不是图层，但点击时要作用到子图层。 */
 export function descendantLeafKeys(node: CheckableTreeNode | null | undefined): string[] {
-  if (!node || isVirtualTreeNode(node) || node.disabled || node.isBasemap) {
+  if (!node || node.isBasemap) {
     return []
   }
   const children = Array.isArray(node.children) ? node.children : []
-  if (!children.length) {
-    if (node.group) {
-      return []
-    }
-    const key = treeNodeLayerKey(node)
-    return key ? [key] : []
+  if (children.length) {
+    return children.flatMap((child) => descendantLeafKeys(child))
   }
-  return children.flatMap((child) => descendantLeafKeys(child))
+  if (isVirtualTreeNode(node) || node.disabled || node.disableCheckbox || node.group) {
+    return []
+  }
+  const key = treeNodeLayerKey(node)
+  return key ? [key] : []
 }
 
 function canShowGroupCheck(node: CheckableTreeNode | null | undefined): boolean {
-  return !!node && !isVirtualTreeNode(node) && !node.disabled && !node.disableCheckbox && !node.isBasemap
+  return !!node && !node.isBasemap && !node.disableCheckbox && !node.disabled
 }
 
 /**

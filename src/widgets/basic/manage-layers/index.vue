@@ -42,6 +42,7 @@
           class="layer-tree"
           checkable
           check-strictly
+          :show-icon="false"
           :show-line="{ showLeafIcon: false }"
           :tree-data="treeData"
           v-model:expandedKeys="expandedKeys"
@@ -49,6 +50,14 @@
           v-model:selectedKeys="selectedKeys"
           @check="checkedChange"
         >
+          <template #switcherIcon="{ expanded, isLeaf, checked, halfChecked }">
+            <span
+              v-if="!isLeaf"
+              class="layer-switcher"
+              :class="{ 'is-collapsed': expanded === false, 'is-active': checked || halfChecked }"
+              aria-hidden="true"
+            ></span>
+          </template>
           <template #title="node">
             <div
               class="layer-node-cell"
@@ -71,7 +80,7 @@
                     </span>
                     <span v-if="isNodeLocked(node)" class="layer-node-lock" :title="getNodeLockReason(node)">已锁定</span>
                   </span>
-                  <template #overlay v-if="!node.disabled">
+                  <template #overlay v-if="!node.disabled && !isVirtualCatalogNode(node)">
                     <a-menu @click="(menu) => onContextMenuClick(node, menu.key)">
                       <a-menu-item v-if="node.hasZIndex && !isNodeLocked(node)" key="1">图层置为顶层</a-menu-item>
                       <a-menu-item v-if="node.hasZIndex && !isNodeLocked(node)" key="2">图层上移一层</a-menu-item>
@@ -104,7 +113,7 @@
       </div>
     </div>
     <template #footer>
-      <div class="tips">提示：双击定位到图层范围，再次双击同一条返回原视角；长按图层名称可拖动排序</div>
+      <div class="tips">提示：双击定位到图层范围，长按图层名称可拖动排序</div>
     </template>
   </mars-dialog>
   <mars-dialog
@@ -369,6 +378,19 @@ function cloneSiblingOrder(state: SiblingOrderState): SiblingOrderState {
   return next
 }
 
+function rememberBaseline(nodes: any[]) {
+  const snapshot = snapshotVisibleSiblingOrder(nodes)
+  if (!baselineSiblingOrder) {
+    baselineSiblingOrder = snapshot
+    return
+  }
+  Object.entries(snapshot).forEach(([key, ids]) => {
+    if (!Object.prototype.hasOwnProperty.call(baselineSiblingOrder, key)) {
+      baselineSiblingOrder[key] = ids
+    }
+  })
+}
+
 function snapshotVisibleSiblingOrder(nodes: any[]): SiblingOrderState {
   const state: SiblingOrderState = {}
   const walk = (list: any[]) => {
@@ -473,7 +495,7 @@ function canDragLayerNode(node: any) {
   if (!id || isVirtualRootId(id)) {
     return false
   }
-  if (node.disabled || node.isBasemap) {
+  if (node.disabled || node.isBasemap || isVirtualCatalogNode(node)) {
     return false
   }
   if (isNodeLocked(node)) {
@@ -1829,9 +1851,7 @@ function initTree() {
   // 目录生成后再套用同级顺序，才能对上列表里看到的父级。
   const orderedTree = wrapTreeByOutcome(result.tree)
   const catalogTree = buildLayerCatalogTree(orderedTree)
-  if (!baselineSiblingOrder) {
-    baselineSiblingOrder = snapshotVisibleSiblingOrder(catalogTree)
-  }
+  rememberBaseline(catalogTree)
   applySiblingOrderStateToTree(catalogTree)
   syncTreeLayerOrder(catalogTree)
   fullTree.value = catalogTree
@@ -1969,11 +1989,10 @@ function layerShouldShow(id: string, explicit: boolean | null, keyList: string[]
 // 实际的勾选处理逻辑
 function processCheckedChange(keys: unknown, e: any) {
   const rawNode = e?.node || {}
-  if (rawNode.disabled || rawNode.isBasemap) {
+  const source = resolveCheckedNode(rawNode)
+  if (source?.isBasemap || (source?.disabled && !isVirtualCatalogNode(source))) {
     return
   }
-
-  const source = resolveCheckedNode(rawNode)
   const targetKeys = descendantLeafKeys(source)
   const explicit = typeof e?.checked === "boolean" ? e.checked : null
   const keyList = Array.isArray(keys) ? keys.map((id) => String(id)) : checkedKeys.value.map((id) => String(id))
@@ -2644,16 +2663,7 @@ function confirmDelete() {
   cleanupDeletedNodeState(ids)
 }
 
-let locateReturnKey = ""
-let locateReturnView: any = null
-
-function clearLocateReturn() {
-  locateReturnKey = ""
-  locateReturnView = null
-}
-
 function locateLayerNode(node: any) {
-  clearLocateReturn()
   const layer = mapWork.getLayerById(node?.id ?? node?.layerId ?? node?.key)
   if (layer && typeof layer.flyTo === "function") {
     layer.flyTo()
@@ -2661,22 +2671,17 @@ function locateLayerNode(node: any) {
 }
 
 function flyTo(item: any) {
-  const key = treeNodeLayerKey(item) || normalizeKey(item?.id)
   const layer = mapWork.getLayerById(item?.id ?? item?.key)
-  if (!layer || typeof layer.flyTo !== "function") {
+  if (!layer) {
     return
   }
-  if (key && locateReturnKey === key && locateReturnView) {
-    const view = locateReturnView
-    clearLocateReturn()
-    if (typeof mapWork.setCameraView === "function") {
-      mapWork.setCameraView(view)
-    }
+  if (layer.options?.onWidget === "layer-thermal-evolution" && typeof mapWork.flyToThermalMonitor === "function") {
+    mapWork.flyToThermalMonitor()
     return
   }
-  const view = typeof mapWork.getCameraView === "function" ? mapWork.getCameraView() : null
-  locateReturnKey = view && key ? key : ""
-  locateReturnView = view
+  if (typeof layer.flyTo !== "function") {
+    return
+  }
   layer.flyTo()
 }
 
@@ -2846,7 +2851,7 @@ function onClickBimLayer(event: any) {
       display: flex;
       align-items: flex-start;
       width: 100%;
-      padding: 2px 0;
+      padding: 0;
       min-height: 28px;
     }
 
@@ -2858,106 +2863,134 @@ function onClickBimLayer(event: any) {
 
     .ant-tree-indent-unit {
       position: relative;
+      width: 16px !important;
       height: 100% !important;
       align-self: stretch;
     }
 
-    /* 全层级引导线：贯穿整行（含透明度滑栏高度） */
+    /* 祖先列的竖线贯穿整行，并顺着子节点继续往下。 */
     &.ant-tree-show-line {
-      .ant-tree-indent-unit::before {
-        position: absolute !important;
-        top: 0 !important;
-        bottom: 0 !important;
-        right: 12px;
-        height: auto !important;
-        border-right: 1px solid rgba(184, 194, 209, 0.32) !important;
-        content: "" !important;
-      }
-
-      .ant-tree-switcher {
-        position: relative;
-        background: transparent !important;
-      }
-
-      .ant-tree-switcher-noop {
-        position: relative;
-        background: transparent !important;
-      }
-
-      /* 覆盖 mars-tree 全局固定 26px/10px，避免滑栏行引导线中断 */
-      .ant-tree-switcher-noop::before {
-        content: "" !important;
+      .ant-tree-indent-unit::before,
+      .ant-tree-indent-unit-end::before {
         display: block !important;
         position: absolute !important;
         top: 0 !important;
-        left: 50% !important;
+        bottom: 0 !important;
+        left: 7px !important;
+        right: auto !important;
+        inset-inline-end: auto !important;
         width: 0 !important;
-        border-right: 1px solid rgba(184, 194, 209, 0.32) !important;
-        transform: translateX(-0.5px);
-        bottom: 0 !important;
         height: auto !important;
-      }
-
-      .ant-tree-switcher-noop::after {
+        border-inline-end: 0 !important;
+        border-right: 1px solid rgba(184, 194, 209, 0.55) !important;
         content: "" !important;
-        display: block !important;
-        position: absolute !important;
-        top: 12px !important;
-        left: 50% !important;
-        width: 10px !important;
-        border-bottom: 1px solid rgba(184, 194, 209, 0.32) !important;
-        border-right: none !important;
-        height: 0 !important;
-        bottom: auto !important;
-      }
-
-      .ant-tree-treenode-leaf-last > .ant-tree-switcher-noop::before {
-        bottom: auto !important;
-        height: 12px !important;
-      }
-
-      /* 有透明度滑栏的节点：左侧 indent / switcher 拉高，竖线连续 */
-      .ant-tree-treenode:has(.has-opacity-slider) {
-        .ant-tree-indent,
-        .ant-tree-indent-unit,
-        .ant-tree-switcher,
-        .ant-tree-switcher-noop {
-          align-self: stretch;
-          height: auto !important;
-          min-height: 100%;
-        }
-
-        .ant-tree-indent-unit::before {
-          top: 0 !important;
-          bottom: 0 !important;
-          height: auto !important;
-        }
-
-        &:not(.ant-tree-treenode-leaf-last) > .ant-tree-switcher-noop::before {
-          top: 0 !important;
-          bottom: 0 !important;
-          height: auto !important;
-        }
-
-        &.ant-tree-treenode-leaf-last > .ant-tree-switcher-noop::before {
-          top: 0 !important;
-          height: 12px !important;
-          bottom: auto !important;
-        }
       }
     }
 
-    .ant-tree-switcher {
-      width: 24px !important;
-      height: 24px;
-      line-height: 24px;
+    .ant-tree-switcher,
+    .ant-tree-switcher-noop {
+      position: relative;
+      width: 16px !important;
+      height: auto !important;
+      min-height: 28px;
+      line-height: 28px;
       flex-shrink: 0;
-      align-self: flex-start;
-      margin-top: 0;
+      align-self: stretch !important;
+      margin: 0;
+      display: inline-flex !important;
+      align-items: flex-start;
+      justify-content: center;
+      background: transparent !important;
+    }
+
+    .ant-tree-switcher::before,
+    .ant-tree-switcher-noop::before {
+      content: "" !important;
+      display: block !important;
+      position: absolute !important;
+      top: 0 !important;
+      bottom: 0 !important;
+      left: 7px !important;
+      width: 0 !important;
+      height: auto !important;
+      border: 0 !important;
+      border-right: 1px solid rgba(184, 194, 209, 0.55) !important;
+      pointer-events: none;
+    }
+
+    .ant-tree-treenode-leaf-last > .ant-tree-switcher-noop::before {
+      bottom: auto !important;
+      height: 14px !important;
+    }
+
+    /* 文件夹这一列的线在三角处断开：三角上方留空，下方再接上。 */
+    .ant-tree-switcher:not(.ant-tree-switcher-noop)::before {
+      display: none !important;
+      content: none !important;
+      border: 0 !important;
+    }
+
+    .ant-tree-switcher_open::after,
+    .ant-tree-switcher_close::after {
+      content: "" !important;
+      display: block !important;
+      position: absolute !important;
+      top: 22px !important;
+      bottom: 0 !important;
+      left: 7px !important;
+      width: 0 !important;
+      height: auto !important;
+      border: 0 !important;
+      border-right: 1px solid rgba(184, 194, 209, 0.55) !important;
+      pointer-events: none;
+    }
+
+    .ant-tree-switcher-leaf-line::before,
+    .ant-tree-switcher-leaf-line::after {
+      display: none !important;
+      content: none !important;
+      border: 0 !important;
+    }
+
+    .ant-tree-switcher-noop::after {
+      content: "" !important;
+      display: block !important;
+      position: absolute !important;
+      top: 14px !important;
+      left: 7px !important;
+      width: 9px !important;
+      height: 0 !important;
+      border: 0 !important;
+      border-bottom: 1px solid rgba(184, 194, 209, 0.55) !important;
+    }
+
+    .layer-switcher {
+      width: 0;
+      height: 0;
+      margin-top: 10px;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 7px solid #86909c;
+    }
+
+    .layer-switcher.is-active {
+      border-top-color: #165dff;
+    }
+
+    .layer-switcher.is-collapsed {
+      margin-top: 8px;
+      border-top: 6px solid transparent;
+      border-bottom: 6px solid transparent;
+      border-left: 7px solid #86909c;
+      border-right: 0;
+    }
+
+    .layer-switcher.is-collapsed.is-active {
+      border-left-color: #165dff;
     }
 
     .ant-tree-switcher-noop {
-      width: 24px !important;
+      width: 16px !important;
     }
 
     .ant-tree-checkbox {

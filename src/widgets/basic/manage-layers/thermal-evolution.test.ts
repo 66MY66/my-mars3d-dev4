@@ -8,6 +8,7 @@ const mapWork = vi.hoisted(() => ({
   loadRealThermalData: vi.fn(),
   getThermalDates: vi.fn(),
   getThermalAvailableDates: vi.fn(),
+  hideThermalImagery: vi.fn(),
   updateThermalLayer: vi.fn(),
   flyToThermalExtent: vi.fn(),
   onMounted: vi.fn(),

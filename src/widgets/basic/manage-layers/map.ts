@@ -202,6 +202,16 @@ export function setCameraView(view) {
   map.setCameraView(view)
 }
 
+const THERMAL_MONITOR_VIEW = { lng: 101.46, lat: 23.19, alt: 260000, heading: 0, pitch: -90 }
+
+/** 热异常演化栅格不在图层树上，双击时飞到监测区，不改显隐。 */
+export function flyToThermalMonitor() {
+  if (!map || typeof map.setCameraView !== "function") {
+    return
+  }
+  map.setCameraView(THERMAL_MONITOR_VIEW)
+}
+
 // 更新图层勾选状态（带飞到功能）
 export function updateLayerShow(layer, show) {
   if (show) {

@@ -25,22 +25,29 @@ export function onMounted(mapInstance: mars3d.Map): void {
   }
 }
 
-export function onUnmounted(): void {
+export function hideThermalImagery(): void {
   if (map && thermalLayer) {
     map.removeLayer(thermalLayer, true)
     thermalLayer = null
   }
   lastFrameIndex = -1
+}
+
+export function onUnmounted(): void {
+  hideThermalImagery()
   hasLocatedTimeline = false
   map = null
 }
 
-export function flyToThermalExtent(): void {
-  if (!map) {
+export function flyToThermalExtent(mapInstance?: mars3d.Map | null): void {
+  const target = mapInstance || map
+  if (!target || typeof target.setCameraView !== "function") {
     return
   }
-  map.setCameraView({ ...activeCenter, heading: 0, pitch: -90 })
-  hasLocatedTimeline = true
+  target.setCameraView({ ...activeCenter, heading: 0, pitch: -90 })
+  if (target === map) {
+    hasLocatedTimeline = true
+  }
 }
 
 export function updateThermalLayer(frameIndex: number): void {

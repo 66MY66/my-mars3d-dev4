@@ -67,6 +67,21 @@ describe("checkedKeysForLayerTree", () => {
     expect(descendantLeafKeys(tree[0].children[0].children[0].children[0])).toEqual(["boundary"])
   })
 
+  it("checks descendant leaves when a catalog folder is clicked", () => {
+    const folder = {
+      id: "__catalog_thermal_weather",
+      key: "__catalog_thermal_weather",
+      virtualCatalog: true,
+      group: true,
+      children: [{ id: "weather", key: "weather", layerId: "weather" }]
+    }
+    expect(descendantLeafKeys(folder)).toEqual(["weather"])
+    expect(groupCheckDisplay([folder], ["weather"])).toEqual({
+      checked: ["weather", "__catalog_thermal_weather"],
+      halfChecked: []
+    })
+  })
+
   it("shows a full check or half check on groups without treating virtual roots as checkable", () => {
     expect(groupCheckDisplay(tree, ["boundary"])).toEqual({
       checked: ["boundary"],

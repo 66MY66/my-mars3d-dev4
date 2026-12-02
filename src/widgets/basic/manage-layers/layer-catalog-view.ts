@@ -65,8 +65,6 @@ function virtualNode(id: string, title: string, children: CatalogLayerNode[]): C
     name: title,
     group: true,
     open: true,
-    disabled: true,
-    disableCheckbox: true,
     virtualCatalog: true,
     children
   }
