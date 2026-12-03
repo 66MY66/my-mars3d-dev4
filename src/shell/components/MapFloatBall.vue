@@ -322,7 +322,13 @@ async function fetchTasks() {
   if (typeof fetch !== "function") {
     return
   }
-  const base = String(import.meta.env.VITE_HERMES_WEB_UI_URL || "http://192.168.10.15:6060").replace(/\/+$/, "")
+  const configured = String(import.meta.env.VITE_HERMES_WEB_UI_URL || "http://192.168.10.15:6060")
+  let base = configured.replace(/\/+$/, "")
+  try {
+    base = new URL(configured).origin
+  } catch {
+    // 配置不是绝对地址时，继续使用去掉末尾斜杠后的原值
+  }
   const controller = typeof AbortController === "function" ? new AbortController() : undefined
   const timeout = controller ? window.setTimeout(() => controller.abort(), 5000) : undefined
   try {
