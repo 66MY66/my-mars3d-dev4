@@ -120,6 +120,11 @@ vi.mock("./map", () => {
     flyToBbox,
     flyToLayer: vi.fn(),
     setLayerShow: vi.fn(),
+    updateLayerShowOnly: vi.fn((layer: any, show: boolean) => {
+      if (layer) {
+        layer.show = show
+      }
+    }),
     getLayerById: vi.fn((id: string) => (id === "eoapi_group_ds-ct_1000" ? { id, name: "本次导入" } : null))
   }
 })
@@ -530,6 +535,54 @@ describe("current-task/index.vue", () => {
 
     expect(wrapper.get("[role=switch]").attributes("aria-checked")).toBe("true")
     expect(wrapper.get("[aria-label='编辑当前任务名称']").attributes()).toHaveProperty("disabled")
+  })
+
+  it("notifies the layer panel when a task layer is unchecked", async () => {
+    const mapWork = await import("./map")
+    const layer = { id: "leaf-1", name: "热异常", show: true, type: "xyz" }
+    vi.mocked(mapWork.getAllLayers).mockReturnValue([layer])
+    vi.mocked(mapWork.getLayerById).mockImplementation((id: string) => (String(id) === "leaf-1" ? layer : null))
+    const details: any[] = []
+    const listener = (event: Event) => details.push((event as CustomEvent).detail)
+    window.addEventListener("mars3d_layerVisibilityChanged", listener)
+    const wrapper = mountCurrentTask()
+    await flushUi()
+    try {
+      wrapper.findComponent({ name: "TaskLayerTree" }).vm.$emit("check", [], { node: { key: "leaf-1" }, checked: false })
+      await flushUi()
+      expect(layer.show).toBe(false)
+      expect(details.at(-1)?.layers).toEqual([{ id: "leaf-1", show: false }])
+    } finally {
+      window.removeEventListener("mars3d_layerVisibilityChanged", listener)
+      wrapper.unmount()
+      vi.mocked(mapWork.getAllLayers).mockReturnValue([])
+      vi.mocked(mapWork.getLayerById).mockImplementation((id: string) => (id === "eoapi_group_ds-ct_1000" ? { id, name: "本次导入" } : null))
+    }
+  })
+
+  it("keeps save and publish usable when layers exist but the directory lock is still unknown", async () => {
+    const mapWork = await import("./map")
+    getDirectoryLocks.mockRejectedValue(new Error("offline"))
+    vi.mocked(mapWork.getAllLayers).mockReturnValue([{ id: "leaf-1", name: "热异常", show: true, type: "xyz" }])
+    const wrapper = mountCurrentTask()
+    await flushUi()
+
+    const save = findBodyButton("保存到我的仓库")
+    const publish = findBodyButton("提交发布")
+    expect(save?.disabled).toBe(false)
+    expect(publish?.disabled).toBe(false)
+    save?.click()
+    await flushUi()
+    expect(document.body.querySelector(".save-manifest-stub")).toBeTruthy()
+    wrapper.unmount()
+
+    emitTaskLock({ locked: true, reason: "告警已定稿" })
+    const locked = mountCurrentTask()
+    await flushUi()
+    expect(findBodyButton("保存到我的仓库")?.disabled).toBe(true)
+    expect(findBodyButton("提交发布")?.disabled).toBe(true)
+    locked.unmount()
+    vi.mocked(mapWork.getAllLayers).mockReturnValue([])
   })
 
   it("does not show the result of a previously selected thematic job after a newer selection", async () => {

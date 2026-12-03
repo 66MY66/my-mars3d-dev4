@@ -1709,6 +1709,7 @@ onMounted(() => {
   })
   loadDirectoryLocks().catch(() => {})
   window.addEventListener("mars3d:forget-layer-ui-state", onForgetLayerUiState)
+  window.addEventListener("mars3d_layerVisibilityChanged", onLayerVisibilityChanged as EventListener)
   window.addEventListener("mars3d_layersChanged", handleLayersChanged)
   initTree()
   nextTick(() => {
@@ -1727,6 +1728,7 @@ watch(
 
 onUnmounted(() => {
   window.removeEventListener("mars3d:forget-layer-ui-state", onForgetLayerUiState)
+  window.removeEventListener("mars3d_layerVisibilityChanged", onLayerVisibilityChanged as EventListener)
   window.removeEventListener("mars3d_layersChanged", handleLayersChanged)
   cleanupLayerDragSession()
   disposeDatasetChange?.()
@@ -1741,6 +1743,27 @@ function handleLayersChanged() {
   // Layer creation/removal may complete after the dialog opens. Rebuild only
   // the tree; initTree must not overwrite the map's current visibility.
   nextTick(() => initTree())
+}
+
+function onLayerVisibilityChanged(event: Event) {
+  const layers = (event as CustomEvent).detail?.layers
+  if (!Array.isArray(layers) || layers.length === 0) {
+    return
+  }
+  const next = new Set(checkedKeys.value.map((id) => String(id)))
+  layers.forEach((item) => {
+    const id = String(item?.id ?? "")
+    if (!id) {
+      return
+    }
+    if (item.show === false) {
+      next.delete(id)
+    } else {
+      next.add(id)
+    }
+  })
+  checkedKeys.value = Array.from(next)
+  savePersistedState()
 }
 
 currentWidget.onUpdate(() => {
@@ -1865,20 +1888,22 @@ function initTree() {
   fullTree.value = catalogTree
   treeData.value = catalogTree
 
-  // 旧勾选记录只补充当前画面，不能把正在显示的图层关掉。
-  // 勾选 key 同时从树节点回读，避免分组父节点把已经显示的叶子勾选丢掉。
+  // 正在显示的图层保持勾选。地图上已经隐藏的图层按实际显隐取消勾选，旧记录不能把它重新打开。
   const persisted = loadPersistedState()
   const controllableLayers = mapWork.getAllLayers().filter((layer: any) =>
     layer?.hasOpacity !== undefined && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)
   )
+  const layerIsControllable = (node: any) => {
+    const layer = mapWork.getLayerById(treeNodeLayerKey(node))
+    return !!layer && !isGroupLayer(layer) && !isBasemapLayer(layer) && !isRetiredLayerMenuEntry(layer, mapWork.getLayerById)
+  }
   const fromLayers = mergeCheckedKeysWithVisibleLayers(persisted.checkedKeys, controllableLayers)
   const fromTree = checkedKeysForLayerTree(catalogTree, persisted.checkedKeys, (node) => {
-    const layer = mapWork.getLayerById(treeNodeLayerKey(node))
-    if (!layer || isGroupLayer(layer) || isBasemapLayer(layer) || isRetiredLayerMenuEntry(layer, mapWork.getLayerById)) {
+    if (!layerIsControllable(node)) {
       return false
     }
-    return layer.show !== false
-  })
+    return mapWork.getLayerById(treeNodeLayerKey(node)).show !== false
+  }, layerIsControllable)
   checkedKeys.value = Array.from(new Set([...fromLayers, ...fromTree]))
   // Apply the resolved state only for controllable layers. Existing visible
   // layers are included above, so rebuilding the tree does not hide them.

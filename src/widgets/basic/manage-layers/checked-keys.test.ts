@@ -23,6 +23,13 @@ describe("resolveInitialCheckedKeys", () => {
       { id: "hidden-vector", show: false }
     ])).toEqual(["older-layer", "import-raster"])
   })
+
+  it("drops a saved key when that layer is already loaded and hidden", () => {
+    expect(mergeCheckedKeysWithVisibleLayers(["hidden-vector", "pending-layer"], [
+      { id: "hidden-vector", show: false },
+      { id: "import-raster", show: true }
+    ])).toEqual(["pending-layer", "import-raster"])
+  })
 })
 
 describe("checkedKeysForLayerTree", () => {
@@ -60,6 +67,17 @@ describe("checkedKeysForLayerTree", () => {
   it("keeps a visible leaf checked when the saved record missed it", () => {
     const visible = new Set(["boundary"])
     expect(checkedKeysForLayerTree(tree, ["events"], (node) => visible.has(String(node.layerId)))).toEqual(["events", "boundary"])
+  })
+
+  it("drops a saved leaf that is already on the map and hidden", () => {
+    const visible = new Set(["boundary"])
+    const present = new Set(["boundary", "events"])
+    expect(checkedKeysForLayerTree(
+      tree,
+      ["events"],
+      (node) => visible.has(String(node.layerId)),
+      (node) => present.has(String(node.layerId))
+    )).toEqual(["boundary"])
   })
 
   it("resolves a group click to its leaf layers", () => {

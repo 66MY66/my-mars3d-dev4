@@ -653,9 +653,12 @@ const selectedLayerFilter = computed(() => {
   return Array.from(ids)
 })
 
-const canOpenSaveDialog = computed(() => !taskLocked.value && !!selectedGroupId.value && selectedLayerFilter.value.length > 0)
+const saveExplicitlyLocked = computed(() => taskWriteState.value.status === "locked" || taskLock.value.locked || selectedDirectoryLock.value?.locked === true)
+const canOpenSaveDialog = computed(() => !saveExplicitlyLocked.value && !!selectedGroupId.value && selectedLayerFilter.value.length > 0)
 function openSaveDialog(mode: "save" | "publish") {
-  if (!ensureUnlocked(mode === "publish" ? "提交发布" : "保存到我的仓库")) {
+  if (saveExplicitlyLocked.value) {
+    const operation = mode === "publish" ? "提交发布" : "保存到我的仓库"
+    $message(`${operation}已禁用：${taskLockReason.value || "当前任务已锁定"}`)
     return
   }
   if (!canOpenSaveDialog.value) {
@@ -2511,6 +2514,12 @@ function applyLayerVisibilityChanges(changes: LayerVisibilityChange[]): boolean 
     // Close first so a swap at capacity does not temporarily exceed the limit.
     changes.filter(({ show }) => !show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, false))
     changes.filter(({ show }) => show).forEach(({ layer }) => mapWork.updateLayerShowOnly(layer, true))
+    const layers = changes
+      .filter(({ layer }) => layer && layer.id !== undefined && layer.id !== null && String(layer.type || layer.options?.type || "").toLowerCase() !== "group")
+      .map(({ layer, show }) => ({ id: String(layer.id), show }))
+    if (layers.length) {
+      window.dispatchEvent(new CustomEvent("mars3d_layerVisibilityChanged", { detail: { layers } }))
+    }
     return true
   } catch (error: any) {
     $message(error.message)

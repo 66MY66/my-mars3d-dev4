@@ -501,7 +501,7 @@ export async function loadDynamicProductLayers(): Promise<boolean> {
         tcRes.title || "热异常分级栅格时序（32天）",
         tcRes,
         (frame) => `tc_frame_${String(frame.date || frame.itemId)}`,
-        (frame) => `${String(frame.label || frame.date)} 热异常分级栅格`,
+        (frame) => `热异常分级栅格 | ${String(frame.label || frame.date)}`,
         5,
         14
       )

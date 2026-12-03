@@ -1047,6 +1047,30 @@ describe("manage-layers/index.vue", () => {
     })
   })
 
+  it("unchecks a hidden layer instead of restoring it from a stale record", async () => {
+    layerFixture.show = false
+    localStorage.setItem("mars3d_layer_checked_keys", JSON.stringify(["layer-1"]))
+
+    const wrapper = mountManageLayers()
+    await flushUi()
+    const vm: any = wrapper.vm
+
+    expect(vm.checkedKeys).not.toContain("layer-1")
+    expect(layerFixture.show).toBe(false)
+    expect(updateLayerShowOnly).not.toHaveBeenCalledWith(layerFixture, true)
+
+    updateLayerShowOnly.mockClear()
+    window.dispatchEvent(new CustomEvent("mars3d_layerVisibilityChanged", {
+      detail: { layers: [{ id: "vector-1", show: false }] }
+    }))
+    await flushUi()
+
+    expect(vm.checkedKeys).not.toContain("vector-1")
+    expect(JSON.parse(localStorage.getItem("mars3d_layer_checked_keys") || "[]")).not.toContain("vector-1")
+    expect(updateLayerShowOnly).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it("preserves all-hidden layer state across widget page updates", async () => {
     layerFixture.show = false
     vectorLayerFixture.show = false

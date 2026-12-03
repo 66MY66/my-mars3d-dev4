@@ -9,7 +9,7 @@ export function resolveInitialCheckedKeys(
   return visibleLayerIds(layers)
 }
 
-/** 打开图层管理时，已在地图上显示的图层必须保持勾选，不能被旧记录关掉。 */
+/** 打开图层管理时，已在地图上显示的图层必须保持勾选，不能被旧记录关掉。已经加载且当前隐藏的图层不能被旧记录重新勾上。 */
 export function mergeCheckedKeysWithVisibleLayers(
   persistedKeys: string[] | null | undefined,
   layers: Array<{ id?: string | number; show?: boolean }>
@@ -18,7 +18,16 @@ export function mergeCheckedKeysWithVisibleLayers(
   if (!Array.isArray(persistedKeys)) {
     return visibleIds
   }
-  return Array.from(new Set([...persistedKeys.map((id) => String(id)), ...visibleIds]))
+  const loaded = new Map(
+    layers
+      .filter((layer) => layer.id !== undefined && layer.id !== null)
+      .map((layer) => [String(layer.id), layer])
+  )
+  const kept = persistedKeys.map((id) => String(id)).filter((id) => {
+    const layer = loaded.get(id)
+    return !layer || layer.show !== false
+  })
+  return Array.from(new Set([...kept, ...visibleIds]))
 }
 
 function visibleLayerIds(layers: Array<{ id?: string | number; show?: boolean }>): string[] {
@@ -78,19 +87,25 @@ export function listControllableLeafNodes(nodes: CheckableTreeNode[]): Checkable
 /**
  * 勾选集合以树节点自己的 key 为准。
  * 正在显示的叶子必须在里面；旧记录里已经不在这棵树上的 id 不能再把别的图层勾上。
+ * 地图上已经存在、并且当前隐藏的叶子，不再沿用旧勾选。
  */
 export function checkedKeysForLayerTree(
   nodes: CheckableTreeNode[],
   persistedKeys: string[] | null | undefined,
-  isLayerVisible: (node: CheckableTreeNode) => boolean
+  isLayerVisible: (node: CheckableTreeNode) => boolean,
+  isLayerPresent: (node: CheckableTreeNode) => boolean = () => false
 ): string[] {
   const leaves = listControllableLeafNodes(nodes)
-  const leafKeys = new Set(leaves.map((node) => treeNodeLayerKey(node)))
+  const leafByKey = new Map(leaves.map((node) => [treeNodeLayerKey(node), node]))
   const visibleKeys = leaves.filter((node) => isLayerVisible(node)).map((node) => treeNodeLayerKey(node))
   const persisted = Array.isArray(persistedKeys)
-    ? persistedKeys.map((id) => String(id)).filter((id) => leafKeys.has(id))
+    ? persistedKeys.map((id) => String(id)).filter((id) => leafByKey.has(id))
     : []
-  return Array.from(new Set([...persisted, ...visibleKeys]))
+  const keptPersisted = persisted.filter((id) => {
+    const node = leafByKey.get(id)
+    return !node || !isLayerPresent(node) || isLayerVisible(node)
+  })
+  return Array.from(new Set([...keptPersisted, ...visibleKeys]))
 }
 
 export function normalizeCheckedKeyInput(keys: unknown): string[] {
