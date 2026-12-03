@@ -39,6 +39,16 @@ const routes: RouteRecordRaw[] = [
           path: "share",
           name: "satellite-share",
           component: () => import("@/pages/satellite/views/SatelliteDataShareLayout.vue")
+        },
+        {
+          path: "product-share",
+          name: "satellite-product-share",
+          component: () => import("@/pages/satellite/views/SatelliteProductShareLayout.vue")
+        },
+        {
+          path: "permission",
+          name: "satellite-permission",
+          component: () => import("@/pages/satellite/views/SatellitePermissionLayout.vue")
         }
       ]
     }
