@@ -283,33 +283,14 @@
         <div class="stats-model">
           <div class="ctrl">
             <div class="label">异常类型</div>
-            <select v-model="identify.category" class="select">
-              <option value="macro">宏观异常</option>
-              <option value="precursor">前兆异常</option>
-              <option value="deformation">形变观测异常</option>
+            <select v-model="identify.category" class="select" aria-label="异常类型">
+              <option value="precursor">宏观异常</option>
             </select>
           </div>
           <div class="ctrl">
             <div class="label">子类型/方法</div>
-            <select v-if="identify.category === 'macro'" v-model="identify.macroType" class="select">
-              <option value="groundwater">地下水异常</option>
-              <option value="bio">生物异常</option>
-              <option value="geosound">地声异常</option>
-              <option value="geolight">地光异常</option>
-              <option value="electromagnetic">电磁异常</option>
-              <option value="meteorology">气象异常</option>
-            </select>
-            <select v-else-if="identify.category === 'precursor'" v-model="identify.precursorType" class="select">
-              <option value="deformation">形变异常</option>
-              <option value="electromagnetic">电磁异常</option>
-              <option value="fluid">流体异常</option>
-              <option value="seismicity">地震活动异常</option>
-            </select>
-            <select v-else v-model="identify.deformationMethod" class="select">
-              <option value="nonTidal">非潮汐分析</option>
-              <option value="slopeDiff">斜率差</option>
-              <option value="adaptiveThreshold">自适应阈值</option>
-              <option value="klFit">K-L直线拟合</option>
+            <select class="select" aria-label="子类型/方法">
+              <option value="surfaceThermal">地标热异常</option>
             </select>
           </div>
         </div>
@@ -378,7 +359,7 @@
 
     <div v-if="precursorDetailVisible" class="identify-detail-panel" :style="identifyDetailPanelStyle">
       <div class="stats-head">
-        <div class="stats-title">前兆监测点详情</div>
+        <div class="stats-title">宏观异常点详情</div>
         <button class="stats-close" type="button" aria-label="关闭详情" @click="closePrecursorDetail">×</button>
       </div>
       <div class="identify-panel-body">
@@ -1022,6 +1003,7 @@ function loadPrefs() {
     }
     if (data?.identify) {
       Object.assign(identify, data.identify)
+      identify.category = "precursor"
       identify.running = false
       identify.jobId = null
       identify.status = null
@@ -1202,7 +1184,7 @@ const precursorDetailRows = computed(() => {
   }
   const props = item.props || {}
   return [
-    { label: "前兆监测点名称", value: item.title || "—" },
+    { label: "宏观异常点名称", value: item.title || "—" },
     { label: "异常时间", value: formatIdentifyText(props.time) },
     { label: "连续异常天数", value: formatIdentifyDays(props.durationDays ?? props.consec_days) },
     { label: "异常区域经度", value: Number.isFinite(item.lng) ? `${item.lng.toFixed(6)}°` : "—" },
