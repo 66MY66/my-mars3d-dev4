@@ -37,16 +37,19 @@
         </a-table>
     </a-card>
 
-    <template v-else>
-      <div class="view-crumb">
-        <button type="button" class="crumb-parent" @click="closePermission">用户列表</button>
-        <span class="crumb-sep" aria-hidden="true">&gt;</span>
-        <span class="crumb-current">常规资源权限</span>
-        <span class="crumb-account">{{ activeUser.name }}</span>
-      </div>
+    <a-card v-else :bordered="false" class="table-card resource-card">
+      <template #title>
+        <span class="card-crumb">
+          <button type="button" class="crumb-parent" @click="closePermission">
+            <TeamOutlined /> 用户列表
+          </button>
+          <span class="crumb-sep" aria-hidden="true">&gt;</span>
+          <span class="crumb-current">常规资源权限</span>
+          <span class="crumb-account">{{ activeUser.name }}</span>
+        </span>
+      </template>
 
-      <a-card :bordered="false" class="table-card resource-card">
-        <div class="resource-filter">
+      <div class="resource-filter">
           <a-form layout="inline" class="resource-filter-form" @submit.prevent="handleResourceSearch">
             <a-form-item label="资源名称">
               <a-input
@@ -103,8 +106,7 @@
             </template>
           </template>
         </a-table>
-      </a-card>
-    </template>
+    </a-card>
   </div>
 </template>
 
@@ -112,14 +114,17 @@
 import { message, Modal } from "ant-design-vue"
 import { TeamOutlined } from "@ant-design/icons-vue"
 
+const RESOURCE_TYPE_OPTIONS = ["菜单", "工具"]
+const PERMISSION_SPACE_OPTIONS = ["预处理", "风险监测", "数据管理", "可视化集成"]
+
 const RESOURCE_CATALOG = [
-  { id: "data-pool", name: "卫星遥感数据资源池管理", operations: ["查询"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "metadata", name: "卫星遥感元数据管理", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "catalog", name: "卫星遥感数据目录管理", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "query", name: "卫星遥感数据查询检索服务", operations: ["查询", "编辑", "下载"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "share", name: "卫星遥感数据共享访问", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "product-share", name: "产品共享", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "常规权限空间" },
-  { id: "permission", name: "权限管理", operations: ["查询"], resourceType: "菜单", permissionSpace: "常规权限空间" }
+  { id: "data-pool", name: "卫星遥感数据资源池管理", operations: ["查询"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "metadata", name: "卫星遥感元数据管理", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "catalog", name: "卫星遥感数据目录管理", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "query", name: "卫星遥感数据查询检索服务", operations: ["查询", "编辑", "下载"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "share", name: "卫星遥感数据共享访问", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "product-share", name: "产品共享", operations: ["查询", "编辑"], resourceType: "菜单", permissionSpace: "数据管理" },
+  { id: "permission", name: "权限管理", operations: ["查询"], resourceType: "菜单", permissionSpace: "数据管理" }
 ]
 
 function createGrants() {
@@ -197,10 +202,10 @@ export default {
       return this.users.find((item) => item.id === this.activeUserId && item.status === "启用") || null
     },
     resourceTypeOptions() {
-      return Array.from(new Set(this.resources.map((item) => item.resourceType)))
+      return RESOURCE_TYPE_OPTIONS
     },
     permissionSpaceOptions() {
-      return Array.from(new Set(this.resources.map((item) => item.permissionSpace)))
+      return PERMISSION_SPACE_OPTIONS
     },
     filteredResources() {
       const keyword = String(this.appliedResourceFilters.keyword || "").trim().toLowerCase()
@@ -307,19 +312,20 @@ export default {
     }
   }
 
-  .view-crumb {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    margin-bottom: 16px;
-    padding: 8px 4px 12px;
-    color: #1d2129;
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 40px;
+  .card-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 24px;
   }
 
   .crumb-parent {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     padding: 0;
     border: none;
     background: transparent;
@@ -334,15 +340,14 @@ export default {
 
   .crumb-sep {
     color: #86909c;
-    font-weight: 500;
+    font-weight: 400;
   }
 
   .crumb-account {
     margin-left: 8px;
     color: #4e5969;
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 400;
-    line-height: 24px;
   }
 
   .table-card {
